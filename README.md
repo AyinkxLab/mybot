@@ -29,15 +29,17 @@ control, and it goes further:
 ```powershell
 git clone https://github.com/AyinkxLab/mybot.git
 cd mybot
-python -m pip install -r requirements.txt
+.\install.cmd
 ```
 
-Then start it and connect a provider:
+`install.cmd` installs the Python dependencies, adds the repo folder to your user `PATH`, and
+adds a `mybot` shortcut to your PowerShell profile. Open a new terminal, then:
 
 ```powershell
-python main.py
-you> /connect
+mybot
 ```
+
+On first launch type `/connect` in the prompt to connect a provider.
 
 `/connect` asks for the provider (default `deepseek`), your API key, and then lists the
 models the provider actually offers for your key so you can pick one. Credentials are
