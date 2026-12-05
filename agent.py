@@ -25,9 +25,11 @@ from config import (
     LLM_MAX_RETRIES,
     LLM_MAX_TOKENS,
     LLM_MODEL,
+    MAX_SESSION_COST,
     MAX_TOOL_ROUNDS,
     SYSTEM_PROMPT,
     TOOLSET_MODE,
+    price_for,
 )
 from tools import all_tool_specs, execute_tool
 
@@ -85,6 +87,8 @@ class Agent:
         self.fallback_model = LLM_FALLBACK_MODEL or None
         self._fallback_checked = False
         self._no_tools_models = set()
+        self._no_usage_models = set()
+        self.cost = 0.0
         self.subagent = subagent
         self.history_limit = history_limit
         try:
@@ -99,6 +103,27 @@ class Agent:
 
     def reset(self) -> None:
         self.messages = [self.messages[0]]
+        self.cost = 0.0
+
+    def _repair_history(self) -> None:
+        """Drop a half-finished tool turn (cancelled or crashed) so the next request is valid."""
+        messages = self.messages
+        index = 0
+        while index < len(messages):
+            message = messages[index]
+            if message.get("role") == "tool":
+                del messages[index:]
+                return
+            calls = message.get("tool_calls")
+            if calls:
+                ids = [call.get("id") for call in calls]
+                replies = messages[index + 1 : index + 1 + len(ids)]
+                if [reply.get("tool_call_id") for reply in replies] != ids:
+                    del messages[index:]
+                    return
+                index += 1 + len(ids)
+                continue
+            index += 1
 
     def compact(self) -> str:
         request = self.messages + [
@@ -186,17 +211,21 @@ class Agent:
             request.pop("tool_choice", None)
 
         try:
+            if model in self._no_usage_models:
+                return self._create(client, request, usage=False)
             return self._create(client, request, usage=True)
         except Exception as exc:
             if "tools" in request and "does not support tools" in str(exc).lower():
                 strip_tools()
             try:
-                return self._create(client, request, usage=False)
+                result = self._create(client, request, usage=False)
             except Exception as exc2:
                 if "tools" in request and "does not support tools" in str(exc2).lower():
                     strip_tools()
                     return self._create(client, request, usage=False)
                 raise
+            self._no_usage_models.add(model)
+            return result
 
     def _should_escalate(self, text: str) -> bool:
         if not ESCALATE_COMPLEX:
@@ -207,6 +236,12 @@ class Agent:
         return any(keyword in lowered for keyword in ESCALATE_KEYWORDS)
 
     def respond_stream(self, user_text: str, model: str = None, images: list = None):
+        if MAX_SESSION_COST and self.cost >= MAX_SESSION_COST:
+            raise RuntimeError(
+                f"Session budget reached (${self.cost:.4f} of ${MAX_SESSION_COST:.2f}). "
+                "Start a new session or raise MAX_SESSION_COST."
+            )
+        self._repair_history()
         if any(hint in user_text.lower() for hint in THOROUGH_HINTS):
             user_text = user_text + _THOROUGH_NUDGE
         content = user_text
@@ -255,10 +290,14 @@ class Agent:
             for chunk in chain(head, iterator):
                 usage = getattr(chunk, "usage", None)
                 if usage is not None:
+                    input_tokens = getattr(usage, "prompt_tokens", 0) or 0
+                    output_tokens = getattr(usage, "completion_tokens", 0) or 0
+                    price = price_for(active_model)
+                    self.cost += input_tokens / 1e6 * price[0] + output_tokens / 1e6 * price[1]
                     yield {
                         "type": "usage",
-                        "input": getattr(usage, "prompt_tokens", 0) or 0,
-                        "output": getattr(usage, "completion_tokens", 0) or 0,
+                        "input": input_tokens,
+                        "output": output_tokens,
                     }
                 if not chunk.choices:
                     continue

@@ -4,10 +4,12 @@ import io
 import ipaddress
 import json
 import os
+import shutil
 import socket
 import subprocess
+import tempfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -91,22 +93,33 @@ def _truncate(text: str) -> str:
 
 
 _snapshot: dict = {}
+_snapshot_dir = None
 _snapshot_active = False
 
 
 def begin_snapshot() -> None:
-    global _snapshot, _snapshot_active
+    global _snapshot, _snapshot_active, _snapshot_dir
     _snapshot = {}
+    _snapshot_dir = tempfile.mkdtemp(prefix="mybot_snap-")
     _snapshot_active = True
 
 
 def end_snapshot() -> dict:
-    global _snapshot_active
+    global _snapshot_active, _snapshot_dir
     _snapshot_active = False
-    return dict(_snapshot)
+    result = dict(_snapshot)
+    if not result and _snapshot_dir:
+        shutil.rmtree(_snapshot_dir, ignore_errors=True)
+        _snapshot_dir = None
+    return result
 
 
-def restore_snapshot(snapshot: dict) -> str:
+def discard_snapshot(snapshot: dict) -> None:
+    for directory in {Path(backup).parent for backup in snapshot.values() if backup}:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def restore_snapshot(snapshot: dict, text: bool = False) -> str:
     restored = 0
     for path, content in snapshot.items():
         target = Path(path)
@@ -116,11 +129,28 @@ def restore_snapshot(snapshot: dict) -> str:
                     target.unlink()
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(content, encoding="utf-8")
+                if text:
+                    target.write_text(content, encoding="utf-8")
+                else:
+                    shutil.copy2(content, target)
             restored += 1
         except Exception as exc:
             return f"ERROR restoring {path}: {exc}"
     return f"Restored {restored} file(s)."
+
+
+def snapshot_text(snapshot: dict) -> dict:
+    before = {}
+    for path, backup in snapshot.items():
+        try:
+            before[path] = (
+                Path(backup).read_text(encoding="utf-8", errors="replace")
+                if backup and Path(backup).is_file()
+                else None
+            )
+        except Exception:
+            before[path] = None
+    return before
 
 
 def read_snapshot_files(snapshot: dict) -> dict:
@@ -137,15 +167,18 @@ def read_snapshot_files(snapshot: dict) -> dict:
 
 
 def _record_snapshot(target: Path) -> None:
-    if not _snapshot_active:
+    if not _snapshot_active or _snapshot_dir is None:
         return
     key = str(target)
     if key in _snapshot:
         return
+    if not target.is_file():
+        _snapshot[key] = None
+        return
+    backup = Path(_snapshot_dir) / f"{len(_snapshot)}{target.suffix}"
     try:
-        _snapshot[key] = (
-            target.read_text(encoding="utf-8", errors="replace") if target.is_file() else None
-        )
+        shutil.copy2(target, backup)
+        _snapshot[key] = str(backup)
     except Exception:
         _snapshot[key] = None
 
@@ -155,9 +188,13 @@ def read_file(path: str) -> str:
     if not target.is_file():
         return f"ERROR: file not found: {path}"
     try:
-        return _truncate(target.read_text(encoding="utf-8", errors="replace"))
+        with target.open("r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read(MAX_OUTPUT + 1)
     except Exception as exc:
         return f"ERROR: {exc}"
+    if len(text) > MAX_OUTPUT:
+        return text[:MAX_OUTPUT] + f"\n...[truncated; file is larger than {MAX_OUTPUT} chars]"
+    return text
 
 
 def write_file(path: str, content: str) -> str:
@@ -248,11 +285,29 @@ def http_get(url: str) -> str:
         return "ERROR: only http(s) URLs are allowed"
     if not ALLOW_PRIVATE_HTTP and _host_is_internal(parsed.hostname):
         return "ERROR: blocked internal/loopback address (set ALLOW_PRIVATE_HTTP=true to allow)"
+    headers = {"User-Agent": "mybot/1.0"}
     try:
-        resp = requests.get(url, timeout=30, headers={"User-Agent": "mybot/1.0"})
+        for _ in range(4):
+            resp = requests.get(url, timeout=30, headers=headers, allow_redirects=False)
+            if resp.status_code not in {301, 302, 303, 307, 308}:
+                return _truncate(f"status={resp.status_code}\n{resp.text}")
+            location = resp.headers.get("Location")
+            if not location:
+                break
+            url = urljoin(url, location)
+            parsed = urlparse(url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                return "ERROR: redirect to a non-http(s) URL blocked"
+            if not ALLOW_PRIVATE_HTTP and _host_is_internal(parsed.hostname):
+                return "ERROR: blocked redirect to an internal/loopback address"
     except Exception as exc:
         return f"ERROR: {exc}"
-    return _truncate(f"status={resp.status_code}\n{resp.text}")
+    return "ERROR: too many redirects"
+
+
+def _github_url_ok(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and parsed.hostname == "api.github.com"
 
 
 def github_request(method: str, path: str, body=None) -> str:
@@ -267,7 +322,7 @@ def github_request(method: str, path: str, body=None) -> str:
             "Explain what it would do and ask the user to approve."
         )
     if path.startswith("http"):
-        if not path.startswith(GITHUB_API):
+        if not _github_url_ok(path):
             return "ERROR: github_request may only call https://api.github.com"
         url = path
     else:
@@ -466,8 +521,10 @@ def add_trigger(kind: str, target: str = "", command: str = "", seconds: int = 0
         return "ERROR: watch requires a target path"
     if kind == "interval" and int(seconds or 0) <= 0:
         return "ERROR: interval requires seconds > 0"
-    trigger = _add(kind, target, command, seconds)
     where = target if kind == "watch" else f"every {seconds}s"
+    if REQUIRE_APPROVAL and not _ask_approval(f"add background trigger: {kind} ({where}) -> {command}"):
+        return "DENIED: adding a background trigger needs the user's approval."
+    trigger = _add(kind, target, command, seconds)
     return f"Added trigger {trigger['id']}: {kind} ({where}) -> {command}"
 
 
@@ -893,7 +950,10 @@ def execute_tool(name: str, arguments: str) -> str:
     except json.JSONDecodeError as exc:
         return f"ERROR: invalid arguments for {name}: {exc}"
     try:
-        return fn(**args)
+        result = fn(**args)
+        if name == "take_screenshot" or not isinstance(result, str):
+            return result
+        return _truncate(result)
     except TypeError as exc:
         return f"ERROR: bad arguments for {name}: {exc}"
     except Exception as exc:

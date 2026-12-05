@@ -151,11 +151,31 @@ def set_env_var(key: str, value: str) -> None:
         lines.append(f"{key}={value}")
     ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
+# Estimated USD per 1M tokens (input, output). Unknown models use DEFAULT_PRICE
+# so the session budget still enforces something.
+PRICING = {
+    "deepseek-flash": (0.30, 1.20),
+    "deepseek-v4-pro": (1.32, 3.96),
+    "deepseek-chat": (0.27, 1.10),
+    "deepseek-reasoner": (0.55, 2.19),
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4o": (2.50, 10.0),
+}
+DEFAULT_PRICE = (1.0, 2.0)
+
+
+def price_for(model: str) -> tuple:
+    return PRICING.get(model, DEFAULT_PRICE)
+
+
 WORKSPACE = _resolve_workspace(os.getenv("BOT_WORKSPACE", "workspace"))
 ALLOW_SHELL = os.getenv("ALLOW_SHELL", "true").strip().lower() not in {"0", "false", "no", "off"}
 REQUIRE_APPROVAL = os.getenv("REQUIRE_APPROVAL", "true").strip().lower() not in {"0", "false", "no", "off"}
 ALLOW_PRIVATE_HTTP = os.getenv("ALLOW_PRIVATE_HTTP", "false").strip().lower() in {"1", "true", "yes", "on"}
-MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "50"))
+try:
+    MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "50"))
+except ValueError:
+    MAX_SESSIONS = 50
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "")
@@ -218,8 +238,9 @@ items done immediately and set the next one in_progress (exactly one in_progress
 not something the user typed.
 
 # Environment and tools
-- Full disk access. File tools are rooted at the configured workspace (a drive root); use \
-absolute paths for anything outside the current directory.
+- File tools (read_file, write_file, list_dir) can only access paths inside the \
+workspace `""" + str(WORKSPACE) + """`. Do not try absolute paths outside it; ask the user for the file or to \
+move it into the workspace. run_shell starts in the workspace but can access the whole disk.
 - run_shell runs real commands with a long timeout; use it for git, package managers, builds, \
 dev servers, CLIs, and deployments. Chain steps with `;` or `&&`.
 - launch_app opens files/programs/URLs (e.g. chrome.exe). take_screenshot + gui_click/gui_type/ \

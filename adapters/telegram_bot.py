@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import threading
+import time
 
 from telegram import Update
 from telegram.ext import Application, ContextTypes, MessageHandler, filters
@@ -12,13 +13,21 @@ from tools import set_approval_handler
 _sessions: dict[int, Agent] = {}
 _approvals: dict = {}
 _last_request: dict = {}
+_locks: dict[int, asyncio.Lock] = {}
 _ctx = threading.local()
+APPROVAL_TTL = 600
+
+
+def _lock_for(chat_id: int) -> asyncio.Lock:
+    if chat_id not in _locks:
+        _locks[chat_id] = asyncio.Lock()
+    return _locks[chat_id]
 
 
 def _approve(action: str) -> bool:
     chat_id = getattr(_ctx, "chat_id", None)
     key = (chat_id, action)
-    if _approvals.pop(key, False):
+    if _approvals.pop(key, 0) >= time.time():
         return True
     _last_request[chat_id] = action
     return False
@@ -35,7 +44,9 @@ def _respond(chat_id: int, text: str) -> str:
 def _agent_for(chat_id: int) -> Agent:
     if chat_id not in _sessions:
         if len(_sessions) >= MAX_SESSIONS:
-            _sessions.pop(next(iter(_sessions)))
+            oldest = next(iter(_sessions))
+            _sessions.pop(oldest)
+            _locks.pop(oldest, None)
         _sessions[chat_id] = Agent()
     return _sessions[chat_id]
 
@@ -61,14 +72,15 @@ async def _on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         if not action:
             await update.message.reply_text("nothing is waiting for approval")
             return
-        _approvals[(chat_id, action)] = True
+        _approvals[(chat_id, action)] = time.time() + APPROVAL_TTL
         await update.message.reply_text("approved. proceeding.")
         text = "Approved. Proceed with the action you requested approval for."
     await context.bot.send_chat_action(chat_id=chat_id, action="typing")
-    try:
-        answer = await asyncio.to_thread(_respond, chat_id, text)
-    except Exception as exc:
-        answer = f"error: {exc}"
+    async with _lock_for(chat_id):
+        try:
+            answer = await asyncio.to_thread(_respond, chat_id, text)
+        except Exception as exc:
+            answer = f"error: {exc}"
     await update.message.reply_text(answer[:4000] or "(no reply)")
 
 

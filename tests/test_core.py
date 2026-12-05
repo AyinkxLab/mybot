@@ -1,0 +1,130 @@
+import pytest
+
+import agent as agent_module
+import config
+import tools
+import triggers
+from agent import Agent
+
+
+def test_safe_path_stays_in_workspace(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "WORKSPACE", tmp_path)
+    assert tools._safe_path("a.txt") == tmp_path / "a.txt"
+    with pytest.raises(ValueError):
+        tools._safe_path("../escape.txt")
+    with pytest.raises(ValueError):
+        tools._safe_path(str(tmp_path.parent / "escape.txt"))
+
+
+def test_snapshot_round_trip(tmp_path):
+    target = tmp_path / "f.txt"
+    target.write_text("old", encoding="utf-8")
+    tools.begin_snapshot()
+    tools._record_snapshot(target)
+    snapshot = tools.end_snapshot()
+    assert tools.snapshot_text(snapshot) == {str(target): "old"}
+
+    target.write_text("new", encoding="utf-8")
+    assert tools.read_snapshot_files(snapshot) == {str(target): "new"}
+    tools.restore_snapshot(snapshot)
+    assert target.read_text(encoding="utf-8") == "old"
+    tools.discard_snapshot(snapshot)
+
+    missing = tmp_path / "missing.txt"
+    tools.begin_snapshot()
+    tools._record_snapshot(missing)
+    snapshot = tools.end_snapshot()
+    missing.write_text("created", encoding="utf-8")
+    tools.restore_snapshot(snapshot)
+    assert not missing.exists()
+    tools.discard_snapshot(snapshot)
+
+
+def test_github_url_gate():
+    assert tools._github_url_ok("https://api.github.com/user")
+    assert not tools._github_url_ok("https://api.github.com.evil.com/user")
+    assert not tools._github_url_ok("http://api.github.com/user")
+    assert not tools._github_url_ok("https://evil.com/api.github.com")
+
+
+def test_trigger_interval_fires_only_when_due(tmp_path, monkeypatch):
+    monkeypatch.setattr(triggers, "TRIGGERS_PATH", tmp_path / "triggers.json")
+    triggers.add_trigger("interval", command="echo hi", seconds=60)
+    assert triggers.evaluate(now=1000.0)
+    assert not triggers.evaluate(now=1030.0)
+    assert triggers.evaluate(now=1061.0)
+
+
+def test_add_trigger_requires_approval(tmp_path, monkeypatch):
+    monkeypatch.setattr(triggers, "TRIGGERS_PATH", tmp_path / "triggers.json")
+    monkeypatch.setattr(tools, "REQUIRE_APPROVAL", True)
+    monkeypatch.setattr(tools, "_ask_approval", lambda action: False)
+    result = tools.add_trigger("interval", command="echo hi", seconds=5)
+    assert result.startswith("DENIED")
+    assert triggers.load_triggers() == []
+
+
+def test_execute_tool_truncates_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(tools, "MAX_OUTPUT", 20)
+    for index in range(50):
+        (tmp_path / f"file{index}.txt").write_text("", encoding="utf-8")
+    assert "truncated" in tools.execute_tool("list_dir", "{}")
+
+
+def test_repair_history_drops_half_finished_turn():
+    agent = object.__new__(Agent)
+    agent.messages = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": "a", "type": "function", "function": {"name": "x", "arguments": "{}"}},
+                {"id": "b", "type": "function", "function": {"name": "y", "arguments": "{}"}},
+            ],
+        },
+        {"role": "tool", "tool_call_id": "a", "content": "ok"},
+    ]
+    agent._repair_history()
+    assert [message["role"] for message in agent.messages] == ["system", "user"]
+
+    agent.messages = [
+        {"role": "system", "content": "s"},
+        {"role": "tool", "tool_call_id": "a", "content": "orphan"},
+    ]
+    agent._repair_history()
+    assert [message["role"] for message in agent.messages] == ["system"]
+
+
+def test_repair_history_keeps_complete_turn():
+    agent = object.__new__(Agent)
+    agent.messages = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {"id": "a", "type": "function", "function": {"name": "x", "arguments": "{}"}}
+            ],
+        },
+        {"role": "tool", "tool_call_id": "a", "content": "ok"},
+    ]
+    agent._repair_history()
+    assert len(agent.messages) == 4
+
+
+def test_budget_stops_before_a_request(monkeypatch):
+    monkeypatch.setattr(agent_module, "MAX_SESSION_COST", 1.0)
+    agent = object.__new__(Agent)
+    agent.messages = [{"role": "system", "content": "s"}]
+    agent.cost = 2.0
+    with pytest.raises(RuntimeError, match="budget"):
+        next(agent.respond_stream("hi"))
+
+
+def test_unknown_model_still_has_a_price():
+    assert config.price_for("some-new-model") == config.DEFAULT_PRICE
+    assert config.price_for("gpt-4o") == config.PRICING["gpt-4o"]

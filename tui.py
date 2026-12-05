@@ -4,6 +4,7 @@ import json
 import mimetypes
 import random
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -36,14 +37,18 @@ from config import (
     AUTO_COMPACT_TOKENS,
     LLM_MODEL_FAST,
     MAX_SESSION_COST,
+    MAX_SESSIONS,
+    PRICING,
     REQUIRE_APPROVAL,
     SYSTEM_PROMPT,
     WORKSPACE,
+    price_for,
 )
 from memory import load_history, load_sessions, save_history, save_sessions
 from tools import (
     TOOL_SPECS,
     begin_snapshot,
+    discard_snapshot,
     end_snapshot,
     get_todos,
     list_triggers,
@@ -52,6 +57,7 @@ from tools import (
     restore_snapshot,
     run_shell,
     set_approval_handler,
+    snapshot_text,
     todo_write,
 )
 import plugin_manager as plugin_mgr
@@ -79,23 +85,6 @@ def _reasoning_summary(text: str):
         return None, content
     return match.group(1).strip(), content[match.end():].strip()
 
-
-def _fmt_tokens(value: int) -> str:
-    if value >= 1_000_000:
-        return f"{value / 1_000_000:.1f}M"
-    if value >= 1_000:
-        return f"{value / 1_000:.1f}k"
-    return str(value)
-
-
-PRICING = {
-    "deepseek-flash": (0.30, 1.20),
-    "deepseek-v4-pro": (1.32, 3.96),
-    "deepseek-chat": (0.27, 1.10),
-    "deepseek-reasoner": (0.55, 2.19),
-    "gpt-4o-mini": (0.15, 0.60),
-    "gpt-4o": (2.50, 10.0),
-}
 
 CONTEXT_WINDOWS = {
     "deepseek-flash": 1_000_000,
@@ -1200,6 +1189,11 @@ class MybotApp(App):
         # Always start fresh; previous sessions stay available via /sessions.
         if not sessions or sessions[-1].records:
             sessions.append(self._new_session())
+        while len(sessions) > max(1, MAX_SESSIONS):
+            drop = next(
+                (i for i, s in enumerate(sessions[:-1]) if not getattr(s, "pinned", False)), 0
+            )
+            del sessions[drop]
         self.sessions = sessions
         self.index = len(sessions) - 1
         self._load_current_session()
@@ -1429,7 +1423,8 @@ class MybotApp(App):
             )
             if cost is not None:
                 footer.append("  ·  ", style=MUTED)
-                footer.append(f"${cost:.2f}", style=MUTED)
+                approx = "~" if self.agent and self.agent.model not in PRICING else ""
+                footer.append(f"{approx}${cost:.2f}", style=MUTED)
             footer.append("     ", style=MUTED)
         footer.append("ctrl+p", style=TEXT_COLOR)
         footer.append(" commands", style=MUTED)
@@ -1447,9 +1442,7 @@ class MybotApp(App):
 
     def _cost(self):
         model = self.agent.model if self.agent else ""
-        price = PRICING.get(model)
-        if price is None:
-            return None
+        price = price_for(model)
         return self.tokens_in / 1e6 * price[0] + self.tokens_out / 1e6 * price[1]
 
     def _set_view(self, view: str) -> None:
@@ -1530,6 +1523,8 @@ class MybotApp(App):
         chat = self.query_one("#chat", VerticalScroll)
         chat.mount(MessageView("you", text))
         if text.startswith("!"):
+            self.busy = True
+            self._refresh_status()
             self._run_bash(text[1:].strip())
             return
         assistant = MessageView("mybot", "")
@@ -1574,7 +1569,11 @@ class MybotApp(App):
     def _expand_refs(self, text: str):
         blocks = []
         images = []
-        for token in text.split():
+        try:
+            tokens = shlex.split(text, posix=False)
+        except ValueError:
+            tokens = text.split()
+        for token in tokens:
             raw = token.strip("\"'")
             if raw.startswith("@") and len(raw) > 1:
                 ref = raw[1:]
@@ -2018,14 +2017,15 @@ class MybotApp(App):
 
     @work(thread=True)
     def _run_bash(self, command: str) -> None:
-        view = ToolView("bash", command)
-        self.call_from_thread(self._mount_tool, view)
-        result = run_shell(command)
-        self.call_from_thread(view.set_result, result)
-        self.call_from_thread(self._set_last_tool_result, result)
-        self.call_from_thread(self._bash_context, command, result)
-        self.call_from_thread(self._attach_snapshot)
-        self.call_from_thread(self._persist)
+        try:
+            view = ToolView("bash", command)
+            self.call_from_thread(self._mount_tool, view)
+            result = run_shell(command)
+            self.call_from_thread(view.set_result, result)
+            self.call_from_thread(self._set_last_tool_result, result)
+            self.call_from_thread(self._bash_context, command, result)
+        finally:
+            self.call_from_thread(self._finish)
 
     def _set_last_tool_result(self, result: str) -> None:
         if self._last_tool_record is not None:
@@ -2273,6 +2273,12 @@ class MybotApp(App):
         if action:
             self._run_command(action)
 
+    def _clear_undo(self) -> None:
+        for entry in self._undo_stack:
+            discard_snapshot(entry.get("files") or {})
+        self._undo_stack = []
+        self._redo_stack = []
+
     def _push_undo(self) -> None:
         self._undo_stack.append(
             {
@@ -2282,6 +2288,8 @@ class MybotApp(App):
                 "files_after": {},
             }
         )
+        if len(self._undo_stack) > 20:
+            discard_snapshot(self._undo_stack.pop(0).get("files") or {})
         self._redo_stack.clear()
         begin_snapshot()
 
@@ -2309,6 +2317,7 @@ class MybotApp(App):
         note = "Undid last turn."
         if files:
             restore_snapshot(files)
+            discard_snapshot(files)
             note = f"Undid last turn and reverted {len(files)} file(s)."
         self._redo_stack.append(
             {
@@ -2337,7 +2346,7 @@ class MybotApp(App):
         self._session().records[rec_len:rec_len] = entry["removed_recs"]
         files_after = entry.get("files_after") or {}
         if files_after:
-            restore_snapshot(files_after)
+            restore_snapshot(files_after, text=True)
         self._undo_stack.append({"msgs": msg_len, "recs": rec_len, "files": {}, "files_after": {}})
         self._rebuild_chat()
         self._refresh_status()
@@ -2404,8 +2413,7 @@ class MybotApp(App):
             return
         del self.sessions[self.index]
         self.index = min(self.index, len(self.sessions) - 1)
-        self._undo_stack = []
-        self._redo_stack = []
+        self._clear_undo()
         self._select_session(self.index)
         self._note("Session deleted.")
 
@@ -2496,7 +2504,7 @@ class MybotApp(App):
             self._note("No changes to show yet (the diff viewer shows the last turn's file edits).")
             return
         entry = self._undo_stack[-1]
-        before = entry.get("files") or {}
+        before = snapshot_text(entry.get("files") or {})
         after = entry.get("files_after") or {}
         files = []
         for path, old in before.items():
@@ -2520,6 +2528,8 @@ class MybotApp(App):
         current.tokens_in = self.tokens_in
         current.tokens_out = self.tokens_out
         current.context_tokens = self.context_tokens
+        self._clear_undo()
+        self._auto_compacted = False
         self.index = index
         session = self._session()
         self.agent = session.agent
@@ -2587,8 +2597,12 @@ class MybotApp(App):
             except Exception as exc:
                 self._note(f"error: {exc}")
         self.sessions.append(Session(agent))
-        self._undo_stack = []
-        self._redo_stack = []
+        while len(self.sessions) > max(1, MAX_SESSIONS):
+            drop = next(
+                (i for i, s in enumerate(self.sessions[:-1]) if not getattr(s, "pinned", False)), 0
+            )
+            del self.sessions[drop]
+        self._clear_undo()
         self._auto_compacted = False
         self._select_session(len(self.sessions) - 1)
         todo_write([])

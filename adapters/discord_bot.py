@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import threading
+import time
 
 import discord
 
@@ -11,15 +12,23 @@ from tools import set_approval_handler
 _sessions: dict[int, Agent] = {}
 _approvals: dict = {}
 _last_request: dict = {}
+_locks: dict[int, asyncio.Lock] = {}
 _ctx = threading.local()
+APPROVAL_TTL = 600
+
+
+def _lock_for(channel_id: int) -> asyncio.Lock:
+    if channel_id not in _locks:
+        _locks[channel_id] = asyncio.Lock()
+    return _locks[channel_id]
 
 
 def _approve(action: str) -> bool:
-    chat_id = getattr(_ctx, "chat_id", None)
-    key = (chat_id, action)
-    if _approvals.pop(key, False):
+    channel_id = getattr(_ctx, "chat_id", None)
+    key = (channel_id, action)
+    if _approvals.pop(key, 0) >= time.time():
         return True
-    _last_request[chat_id] = action
+    _last_request[channel_id] = action
     return False
 
 
@@ -34,7 +43,9 @@ def _respond(channel_id: int, text: str) -> str:
 def _agent_for(channel_id: int) -> Agent:
     if channel_id not in _sessions:
         if len(_sessions) >= MAX_SESSIONS:
-            _sessions.pop(next(iter(_sessions)))
+            oldest = next(iter(_sessions))
+            _sessions.pop(oldest)
+            _locks.pop(oldest, None)
         _sessions[channel_id] = Agent()
     return _sessions[channel_id]
 
@@ -79,15 +90,16 @@ async def on_message(message: discord.Message) -> None:
         if not action:
             await message.channel.send("nothing is waiting for approval")
             return
-        _approvals[(message.channel.id, action)] = True
+        _approvals[(message.channel.id, action)] = time.time() + APPROVAL_TTL
         await message.channel.send("approved. proceeding.")
         content = "Approved. Proceed with the action you requested approval for."
 
-    async with message.channel.typing():
-        try:
-            answer = await asyncio.to_thread(_respond, message.channel.id, content)
-        except Exception as exc:
-            answer = f"error: {exc}"
+    async with _lock_for(message.channel.id):
+        async with message.channel.typing():
+            try:
+                answer = await asyncio.to_thread(_respond, message.channel.id, content)
+            except Exception as exc:
+                answer = f"error: {exc}"
     await message.channel.send(answer[:1900] or "(no reply)")
 
 
