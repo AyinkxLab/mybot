@@ -143,6 +143,13 @@ def test_opencode_free_models_are_listed():
     assert all(config.price_for(m) == (0.0, 0.0) for m in models)
 
 
+def test_llm7_provider_is_listed():
+    provider = auth.PROVIDERS["llm7"]
+    assert provider["base_url"] == "https://api.llm7.io/v1"
+    assert "glm-5.3-flash" in provider["models"]
+    assert auth.provider_label("llm7") == "llm7.io"
+
+
 def test_free_model_used_only_without_a_key(monkeypatch):
     monkeypatch.setattr(config, "OPENCODE_KEY", "")
     assert config._resolve_llm("", "https://api.openai.com/v1", "gpt-4o") == (

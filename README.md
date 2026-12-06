@@ -48,6 +48,8 @@ lists the models the provider actually offers for your key so you can pick one. 
 are saved to `.mybot_config.json` (gitignored).
 The `opencode` provider exposes every free model OpenCode offers (DeepSeek V4.1 Flash,
 Big Pickle, Nemotron, MiMo and more); it needs a free key from https://opencode.ai/console.
+The `llm7` provider offers 92 free models (GLM, Gemini, Qwen, DeepSeek, Claude, GPT)
+with a key from https://dash.llm7.io.
 You can also set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in a `.env` file instead —
 see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL`, or set
 `OPENCODE_API_KEY` / `OPENCODE_MODEL` to pick an OpenCode key and model explicitly.

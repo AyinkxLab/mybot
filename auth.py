@@ -95,6 +95,19 @@ PROVIDERS = {
             "subq-savant-1.4-free",
         ],
     },
+    "llm7": {
+        "base_url": "https://api.llm7.io/v1",
+        "models": [
+            "glm-5.3-flash",
+            "glm-5.4",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "Qwen3.8-Flash",
+            "deepseek-v4-pro",
+            "claude-sonnet-5",
+            "gpt-6-astra",
+        ],
+    },
     "ollama": {
         "base_url": "http://localhost:11434/v1",
         "models": ["qwen2.5vl:7b", "llama3.2-vision", "llava", "moondream", "llama3.1"],
@@ -145,6 +158,13 @@ MODEL_LABELS = {
     "moondream": "Moondream (local, vision)",
     "pixtral-large-latest": "Pixtral Large (vision)",
     "mistral-small-latest": "Mistral Small",
+    "glm-5.3-flash": "GLM 5.3 Flash",
+    "glm-5.4": "GLM 5.4",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
+    "gemini-3.8-flash": "Gemini 3.8 Flash",
+    "Qwen3.8-Flash": "Qwen 3.8 Flash",
+    "claude-sonnet-5": "Claude Sonnet 5",
+    "gpt-6-astra": "GPT-6 Astra",
 }
 
 
@@ -163,6 +183,7 @@ PROVIDER_LABELS = {
     "huggingface": "Hugging Face",
     "mistral": "Mistral",
     "opencode": "OpenCode",
+    "llm7": "llm7.io",
     "ollama": "Ollama",
 }
 
