@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 import agent as agent_module
@@ -141,7 +143,8 @@ def test_opencode_free_models_are_listed():
     assert all(config.price_for(m) == (0.0, 0.0) for m in models)
 
 
-def test_free_model_used_only_without_a_key():
+def test_free_model_used_only_without_a_key(monkeypatch):
+    monkeypatch.setattr(config, "OPENCODE_KEY", "")
     assert config._resolve_llm("", "https://api.openai.com/v1", "gpt-4o") == (
         config.FREE_API_KEY,
         config.FREE_BASE_URL,
@@ -149,6 +152,21 @@ def test_free_model_used_only_without_a_key():
     )
     assert config._resolve_llm("sk-test", "u", "m") == ("sk-test", "u", "m")
     assert config.LLM_BASE_URL  # module-level defaults resolve without a key
+
+
+def test_opencode_key_is_read_from_opencode_auth(monkeypatch, tmp_path):
+    auth_dir = tmp_path / "opencode"
+    auth_dir.mkdir()
+    auth_file = auth_dir / "auth.json"
+    auth_file.write_text(json.dumps({"opencode": {"type": "api", "key": "sk-abc"}}))
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert config._opencode_key() == "sk-abc"
+
+    auth_file.write_text(json.dumps({"opencode": {"type": "api", "key": "https://nope"}}))
+    assert config._opencode_key() == ""
+    monkeypatch.setenv("OPENCODE_API_KEY", "sk-env")
+    assert config._opencode_key() == "sk-env"
 
 
 def test_session_approval_skips_prompt(monkeypatch):

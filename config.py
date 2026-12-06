@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -33,14 +34,40 @@ FREE_API_KEY = "free"
 FREE_BASE_URL = os.getenv("FREE_BASE_URL", "https://text.pollinations.ai/openai")
 FREE_MODEL = os.getenv("FREE_MODEL", "openai-fast")
 
+OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1"
+OPENCODE_MODEL = os.getenv("OPENCODE_MODEL", "deepseek-v4.1-flash-free")
+
+
+def _opencode_key() -> str:
+    key = os.getenv("OPENCODE_API_KEY", "").strip()
+    if key:
+        return key
+    data_home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    try:
+        entry = json.loads(
+            (data_home / "opencode" / "auth.json").read_text(encoding="utf-8")
+        ).get("opencode") or {}
+    except (OSError, ValueError, AttributeError):
+        return ""
+    key = entry.get("key", "")
+    return key if entry.get("type") == "api" and key.startswith("sk-") else ""
+
+
+# Reuse the key the user already saved in OpenCode, so the free models work
+# there without pasting anything. Expired keys fall back to Pollinations.
+OPENCODE_KEY = _opencode_key()
+
 
 def _resolve_llm(api_key: str, base_url: str, model: str) -> tuple:
     if api_key:
         return api_key, base_url, model
+    if OPENCODE_KEY:
+        return OPENCODE_KEY, OPENCODE_BASE_URL, OPENCODE_MODEL
     return FREE_API_KEY, FREE_BASE_URL, FREE_MODEL
 
 
 LLM_API_KEY, LLM_BASE_URL, LLM_MODEL = _resolve_llm(LLM_API_KEY, LLM_BASE_URL, LLM_MODEL)
+USING_OPENCODE_KEY = bool(OPENCODE_KEY) and LLM_API_KEY == OPENCODE_KEY
 
 # Local-first fallback (used when the primary provider fails).
 LLM_FALLBACK_BASE_URL = os.getenv("LLM_FALLBACK_BASE_URL", "http://localhost:11434/v1")

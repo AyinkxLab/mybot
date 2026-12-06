@@ -16,6 +16,9 @@ from config import (
     CORE_TOOLS,
     ESCALATE_COMPLEX,
     ESCALATE_KEYWORDS,
+    FREE_API_KEY,
+    FREE_BASE_URL,
+    FREE_MODEL,
     HISTORY_LIMIT,
     LLM_API_KEY,
     LLM_BASE_URL,
@@ -29,6 +32,7 @@ from config import (
     MAX_TOOL_ROUNDS,
     SYSTEM_PROMPT,
     TOOLSET_MODE,
+    USING_OPENCODE_KEY,
     price_for,
 )
 from tools import all_tool_specs, execute_tool
@@ -262,6 +266,9 @@ class Agent:
             routes = [backup, primary]
         else:
             routes = [primary, backup]
+
+        if USING_OPENCODE_KEY and model is None:
+            routes.append((OpenAI(api_key=FREE_API_KEY, base_url=FREE_BASE_URL), FREE_MODEL))
 
         for index, (active_client, active_model) in enumerate(routes):
             try:
