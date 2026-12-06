@@ -72,7 +72,7 @@ from plugin_loader import (
     reload as reload_plugins,
     run_command as run_plugin_command,
 )
-from triggers import evaluate as evaluate_triggers
+from triggers import evaluate as evaluate_triggers, load_triggers
 
 
 def _short(text: str, limit: int = 120) -> str:
@@ -274,13 +274,19 @@ TIPS = [
 ]
 
 
+def _mix(a: str, b: str, t: float) -> str:
+    av = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
+    bv = [int(b[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(av, bv))
+
+
 def _logo() -> Text:
-    muted, bright = MUTED, TEXT_COLOR
     text = Text(justify="center")
+    width = max(len(line) for line in BANNER)
     for line in BANNER:
-        half = len(line) // 2
-        text.append(line[:half], style=f"bold {muted}")
-        text.append(line[half:], style=f"bold {bright}")
+        for i, ch in enumerate(line):
+            style = f"bold {_mix(ACCENT_SOFT, TEXT_COLOR, i / max(1, width - 1))}"
+            text.append(ch, style=style)
         text.append("\n")
     return text
 
@@ -699,7 +705,8 @@ class Sidebar(Vertical):
     def set_info(self, sessions: int, triggers: int) -> None:
         text = Text()
         text.append("Workspace\n", style=f"bold {TEXT_COLOR}")
-        text.append(f"{WORKSPACE.name or WORKSPACE}\n", style="#9ca3af")
+        text.append_text(_path_text(str(WORKSPACE)))
+        text.append("\n")
         text.append(f"{sessions} sessions · {triggers} triggers\n", style="#9ca3af")
         self.query_one("#side-info", Static).update(text)
 
@@ -953,20 +960,21 @@ class MybotApp(App):
     CSS = """
     Screen { background: $background; color: $foreground; }
     #main { height: 1fr; }
-    #chat { width: 1fr; padding: 0 1; }
-    #sidebar { width: 42; background: $surface; padding: 1 2; }
+    #chat { width: 1fr; padding: 1 1; }
+    #sidebar { width: 42; background: $surface; padding: 1 2; border-right: solid $primary 15%; }
     Sidebar Static { height: auto; margin: 0 0 1 0; }
     #side-title { text-style: bold; color: $foreground; }
     #side-hint { height: 1; color: $text-muted; margin: 0 0 1 0; }
-    #side-version { color: $text-muted; margin: 1 0 0 0; }
+    #side-context, #side-tools, #side-info, #side-todo { border-top: solid $primary 20%; padding-top: 1; }
+    #side-version { color: $text-muted; border-top: solid $primary 20%; padding-top: 1; dock: bottom; margin: 0; }
     .meta { color: $text-muted; padding: 0 0 0 3; height: auto; margin: 0 0 1 0; }
     #bottom { dock: bottom; height: auto; }
     #cmdmenu, #home-cmdmenu { height: auto; max-height: 9; border: none; background: $panel; padding: 0 1; }
-    #statusbar { height: 1; background: $panel; padding: 0 1; }
+    #statusbar { height: 2; background: $panel; padding: 0 1; border-top: solid $primary 20%; }
     #status-left { width: 1fr; }
     #status-right { width: auto; text-align: right; color: $text-muted; }
     .msg { margin: 0 0 1 0; padding: 0 0 0 1; height: auto; }
-    .msg.you { border-left: thick #5c9cf5; background: $surface; padding: 0 1; }
+    .msg.you { border-left: thick $secondary; background: $surface; padding: 0 1; }
     .msg.mybot { border-left: none; padding: 0 0 0 1; }
     .role { height: 1; text-style: bold; color: #808080; }
     .msg.you .role { display: none; }
@@ -982,15 +990,15 @@ class MybotApp(App):
     MarkdownTableContent > .markdown-table--header { color: #fab283; text-style: bold; }
     .tool { padding: 0 0 0 3; height: auto; }
     .thinking { margin: 0 0 1 0; padding: 0 0 0 3; height: auto; }
-    #prompt { height: auto; max-height: 10; border: none; border-left: thick #3c3c3c; background: $panel; padding: 0 1; }
-    #prompt:focus { border-left: thick $secondary; }
+    #prompt { height: auto; max-height: 10; border: round $secondary 50%; background: $panel; padding: 0 2; }
+    #prompt:focus { border: round $primary; }
     ApprovalScreen { align: center middle; background: $background 60%; }
-    #approval { width: 72; height: auto; max-height: 80%; border: none; background: $surface; padding: 1 2; }
+    #approval { width: 72; height: auto; max-height: 80%; border: round $primary 60%; background: $surface; padding: 1 2; }
     #approval-title { text-style: bold; color: $foreground; }
     #approval-body { height: auto; max-height: 18; margin: 1 0; }
     #approval-buttons { height: auto; align: right middle; }
     ConnectScreen { align: center middle; background: $background 60%; }
-    #connect { width: 76; height: auto; border: none; background: $surface; padding: 1 2; }
+    #connect { width: 76; height: auto; border: round $primary 60%; background: $surface; padding: 1 2; }
     #connect-title { text-style: bold; color: $foreground; }
     .field-label { color: $text-muted; margin: 1 0 0 0; }
     #model-row { height: auto; }
@@ -998,13 +1006,14 @@ class MybotApp(App):
     #connect-buttons { height: auto; align: right middle; margin: 1 0 0 0; }
     #home { height: 1fr; align: center middle; }
     #logo { width: 75; text-align: center; height: auto; }
-    #home-prompt { width: 75; height: auto; border-left: thick $secondary; background: $panel; padding: 1 2; }
-    #home-input { width: 100%; height: auto; max-height: 10; border: none; background: $panel; color: $foreground; }
+    #home-tagline { width: 75; text-align: center; color: $text-muted; margin: 0 0 1 0; height: auto; }
+    #home-prompt { width: 75; height: auto; border: round $secondary 50%; background: $panel; padding: 0 2; }
+    #home-input { width: 100%; height: auto; max-height: 10; border: none; background: $panel; color: $foreground; padding: 1 0; }
     #home-input:focus { border: none; }
     #home-input .text-area--placeholder, #prompt .text-area--placeholder { color: $text-muted; }
     #home-agent { width: 100%; height: 1; margin: 1 0 0 0; }
     #home-hints { width: 100%; height: 1; color: $text-muted; }
-    #home-tip { width: 75; text-align: center; color: $text-muted; margin: 3 0 0 0; height: auto; }
+    #home-tip { width: 75; text-align: center; color: $text-muted; margin: 2 0 0 0; height: auto; }
     #home-footer { dock: bottom; height: 1; padding: 0 2; }
     #home-dir { width: 1fr; color: $text-muted; }
     #home-version { width: auto; color: $text-muted; }
@@ -1012,7 +1021,7 @@ class MybotApp(App):
     DiffScreen { align: center middle; background: $background 60%; }
     #diff-body { height: auto; max-height: 80%; }
     .diff-path { margin: 1 0 0 0; }
-    #palette { width: 60; height: auto; max-height: 80%; border: none; background: $surface; padding: 1 2; }
+    #palette { width: 60; height: auto; max-height: 80%; border: round $primary 60%; background: $surface; padding: 1 2; }
     #palette-title { width: 1fr; text-style: bold; color: $foreground; }
     #palette-esc { width: auto; color: $text-muted; }
     #palette-head { height: 1; margin: 0 0 1 0; }
@@ -1101,6 +1110,7 @@ class MybotApp(App):
             yield Sidebar(id="sidebar")
         with Vertical(id="home"):
             yield Static(_logo(), id="logo")
+            yield Static("your AI copilot for the terminal", id="home-tagline")
             with Vertical(id="home-prompt"):
                 yield OptionList(id="home-cmdmenu")
                 yield PromptArea(placeholder=_placeholder_text(), id="home-input")
@@ -1396,29 +1406,31 @@ class MybotApp(App):
         if self._working:
             left.append(WORK_FRAMES[self._work_i % len(WORK_FRAMES)] + " ", style=ACCENT_SOFT)
             left.append("working", style=TEXT_COLOR)
-            left.append(" · ", style=MUTED)
-        left.append(self.mode.capitalize(), style=f"bold {ACCENT_SOFT}")
-        left.append(" · ", style=MUTED)
-        left.append(model, style=TEXT_COLOR)
+            left.append("  │  ", style=MUTED)
+        left.append("◆ ", style=ACCENT_SOFT)
+        left.append(self.mode.capitalize(), style=f"bold {TEXT_COLOR}")
+        left.append("  │  ", style=MUTED)
+        left.append(model, style=MUTED)
         self.query_one("#status-left", Static).update(left)
 
         cost = self._cost()
+        percent = self._context_percent()
 
         right = Text()
         if self.context_tokens:
-            right.append(
-                f"{_fmt_tokens(self.context_tokens)} ({self._context_percent():.0f}%)", style=MUTED
-            )
-            right.append("  ·  ", style=MUTED)
+            tone = SUCCESS_COLOR if percent < 50 else (WARNING_COLOR if percent < 80 else ERROR_COLOR)
+            right.append(f"{_fmt_tokens(self.context_tokens)} ({percent:.0f}%)", style=tone)
+            right.append("  │  ", style=MUTED)
+        over = MAX_SESSION_COST and cost >= MAX_SESSION_COST * 0.8
         approx = "~" if self.agent and self.agent.model not in PRICING else ""
-        right.append(f"{approx}${cost:.2f}", style=MUTED)
-        right.append("     ", style=MUTED)
+        right.append(f"{approx}${cost:.2f}", style=WARNING_COLOR if over else MUTED)
+        right.append("  │  ", style=MUTED)
         right.append("ctrl+p", style=TEXT_COLOR)
         right.append(" commands", style=MUTED)
         self.query_one("#status-right", Static).update(right)
 
         sidebar = self.query_one(Sidebar)
-        sidebar.set_info(len(self.sessions), len(list_triggers()))
+        sidebar.set_info(len(self.sessions), len(load_triggers()))
         sidebar.set_context(self.context_tokens, self._context_percent(), cost)
 
     def _context_percent(self) -> float:
@@ -2135,7 +2147,7 @@ class MybotApp(App):
             f"- mode: `{self.mode}`",
             f"- workspace: `{WORKSPACE}`",
             f"- tools: {len(TOOL_SPECS)}",
-            f"- sessions: {len(self.sessions)} · triggers: {len(list_triggers())}",
+            f"- sessions: {len(self.sessions)} · triggers: {len(load_triggers())}",
             f"- context: {self.context_tokens:,} tokens ({self._context_percent():.0f}%)",
             f"- cost: ${cost:.4f}",
         ]
