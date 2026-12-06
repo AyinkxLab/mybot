@@ -47,7 +47,9 @@ from config import (
 from memory import load_history, load_sessions, save_history, save_sessions
 from tools import (
     TOOL_SPECS,
+    allow_for_session,
     begin_snapshot,
+    clear_session_approvals,
     discard_snapshot,
     end_snapshot,
     get_todos,
@@ -659,7 +661,7 @@ class Sidebar(Vertical):
         yield Static("", id="side-title")
         yield Static("", id="side-context")
         yield Static("", id="side-tools")
-        yield Static("", id="side-lsp")
+        yield Static("", id="side-info")
         yield Static("", id="side-todo")
         yield Static("", id="side-version")
 
@@ -694,16 +696,12 @@ class Sidebar(Vertical):
         text.append(f"{count} enabled\n", style="#9ca3af")
         self.query_one("#side-tools", Static).update(text)
 
-    def set_lsp(self, message: str) -> None:
-        widget = self.query_one("#side-lsp", Static)
-        if not message or "disabled" in message.lower():
-            widget.display = False
-            return
-        widget.display = True
+    def set_info(self, sessions: int, triggers: int) -> None:
         text = Text()
-        text.append("LSP\n", style=f"bold {TEXT_COLOR}")
-        text.append(f"{message}\n", style="#9ca3af")
-        widget.update(text)
+        text.append("Workspace\n", style=f"bold {TEXT_COLOR}")
+        text.append(f"{WORKSPACE.name or WORKSPACE}\n", style="#9ca3af")
+        text.append(f"{sessions} sessions · {triggers} triggers\n", style="#9ca3af")
+        self.query_one("#side-info", Static).update(text)
 
     def set_todos(self, todos: list) -> None:
         widget = self.query_one("#side-todo", Static)
@@ -866,13 +864,15 @@ class ApprovalScreen(ModalScreen):
     def compose(self) -> ComposeResult:
         with Vertical(id="approval"):
             yield Static("approval needed", id="approval-title")
-            yield Static(Text(self.action), id="approval-body")
+            with VerticalScroll(id="approval-body"):
+                yield Static(Text(self.action))
             with Horizontal(id="approval-buttons"):
                 yield Button("Deny", variant="error", id="deny")
+                yield Button("Allow session", id="allow_session")
                 yield Button("Allow", variant="success", id="allow")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "allow")
+        self.dismiss(event.button.id)
 
     def action_deny(self) -> None:
         self.dismiss(False)
@@ -964,10 +964,7 @@ class MybotApp(App):
     #cmdmenu, #home-cmdmenu { height: auto; max-height: 9; border: none; background: $panel; padding: 0 1; }
     #statusbar { height: 1; background: $panel; padding: 0 1; }
     #status-left { width: 1fr; }
-    #status-right { width: auto; text-align: right; }
-    #session-footer { height: 1; background: $panel; padding: 0 1; }
-    #footer-left { width: 1fr; color: $text-muted; }
-    #footer-right { width: auto; text-align: right; color: $text-muted; }
+    #status-right { width: auto; text-align: right; color: $text-muted; }
     .msg { margin: 0 0 1 0; padding: 0 0 0 1; height: auto; }
     .msg.you { border-left: thick #5c9cf5; background: $surface; padding: 0 1; }
     .msg.mybot { border-left: none; padding: 0 0 0 1; }
@@ -988,8 +985,9 @@ class MybotApp(App):
     #prompt { height: auto; max-height: 10; border: none; border-left: thick #3c3c3c; background: $panel; padding: 0 1; }
     #prompt:focus { border-left: thick $secondary; }
     ApprovalScreen { align: center middle; background: $background 60%; }
-    #approval { width: 72; height: auto; border: none; background: $surface; padding: 1 2; }
+    #approval { width: 72; height: auto; max-height: 80%; border: none; background: $surface; padding: 1 2; }
     #approval-title { text-style: bold; color: $foreground; }
+    #approval-body { height: auto; max-height: 18; margin: 1 0; }
     #approval-buttons { height: auto; align: right middle; }
     ConnectScreen { align: center middle; background: $background 60%; }
     #connect { width: 76; height: auto; border: none; background: $surface; padding: 1 2; }
@@ -1089,6 +1087,7 @@ class MybotApp(App):
         self._stash = ""
         self._models_cache = None
         self.show_timestamps = True
+        self._quit_armed = False
 
     def _session(self) -> Session:
         return self.sessions[self.index]
@@ -1114,9 +1113,6 @@ class MybotApp(App):
             with Horizontal(id="statusbar"):
                 yield Static("", id="status-left")
                 yield Static("", id="status-right")
-            with Horizontal(id="session-footer"):
-                yield Static("", id="footer-left")
-                yield Static("", id="footer-right")
         with Horizontal(id="home-footer"):
             yield Static("", id="home-dir")
             yield Static(VERSION, id="home-version")
@@ -1131,7 +1127,6 @@ class MybotApp(App):
         sidebar = self.query_one(Sidebar)
         sidebar.set_title(self.title)
         sidebar.set_tools(len(TOOL_SPECS))
-        sidebar.set_lsp("LSPs are disabled")
         sidebar.set_todos(get_todos())
         sidebar.set_version(VERSION)
         self._refresh_status()
@@ -1142,6 +1137,8 @@ class MybotApp(App):
         self.query_one("#cmdmenu").display = False
         self.query_one("#home-cmdmenu").display = False
         self.set_interval(2.0, self._check_triggers)
+        if not is_configured():
+            self._connect()
 
     def _check_triggers(self) -> None:
         try:
@@ -1394,44 +1391,35 @@ class MybotApp(App):
 
     def _refresh_status(self) -> None:
         model = model_label(self.agent.model) if self.agent else "not connected"
-        provider = load_auth().get("provider", "")
 
         left = Text()
+        if self._working:
+            left.append(WORK_FRAMES[self._work_i % len(WORK_FRAMES)] + " ", style=ACCENT_SOFT)
+            left.append("working", style=TEXT_COLOR)
+            left.append(" · ", style=MUTED)
         left.append(self.mode.capitalize(), style=f"bold {ACCENT_SOFT}")
-        left.append(" auto ", style=MUTED)
-        left.append("· ", style=MUTED)
+        left.append(" · ", style=MUTED)
         left.append(model, style=TEXT_COLOR)
-        if provider:
-            left.append(" " + provider_label(provider), style=MUTED)
         self.query_one("#status-left", Static).update(left)
-        self.query_one("#status-right", Static).update(Text(""))
 
         cost = self._cost()
 
-        footer_left = Text()
-        if self._working:
-            footer_left.append(WORK_FRAMES[self._work_i % len(WORK_FRAMES)] + " ", style=ACCENT_SOFT)
-            footer_left.append("working", style=TEXT_COLOR)
-            footer_left.append("  ·  ", style=MUTED)
-        footer_left.append_text(_path_text(str(WORKSPACE)))
-        self.query_one("#footer-left", Static).update(footer_left)
-
-        footer = Text()
+        right = Text()
         if self.context_tokens:
-            footer.append(
+            right.append(
                 f"{_fmt_tokens(self.context_tokens)} ({self._context_percent():.0f}%)", style=MUTED
             )
-            if cost is not None:
-                footer.append("  ·  ", style=MUTED)
-                approx = "~" if self.agent and self.agent.model not in PRICING else ""
-                footer.append(f"{approx}${cost:.2f}", style=MUTED)
-            footer.append("     ", style=MUTED)
-        footer.append("ctrl+p", style=TEXT_COLOR)
-        footer.append(" commands", style=MUTED)
-        self.query_one("#footer-right", Static).update(footer)
+            right.append("  ·  ", style=MUTED)
+        approx = "~" if self.agent and self.agent.model not in PRICING else ""
+        right.append(f"{approx}${cost:.2f}", style=MUTED)
+        right.append("     ", style=MUTED)
+        right.append("ctrl+p", style=TEXT_COLOR)
+        right.append(" commands", style=MUTED)
+        self.query_one("#status-right", Static).update(right)
 
         sidebar = self.query_one(Sidebar)
-        sidebar.set_context(self.context_tokens, self._context_percent(), cost or 0.0)
+        sidebar.set_info(len(self.sessions), len(list_triggers()))
+        sidebar.set_context(self.context_tokens, self._context_percent(), cost)
 
     def _context_percent(self) -> float:
         model = self.agent.model if self.agent else ""
@@ -1505,7 +1493,7 @@ class MybotApp(App):
             self._command(text)
             return
         cost = self._cost()
-        if MAX_SESSION_COST and cost is not None and cost >= MAX_SESSION_COST:
+        if MAX_SESSION_COST and cost >= MAX_SESSION_COST:
             self._note(
                 f"Session budget reached (${cost:.4f} of ${MAX_SESSION_COST:.2f}). "
                 "Start /new or raise MAX_SESSION_COST."
@@ -2056,6 +2044,7 @@ class MybotApp(App):
         self._stop_working()
         self._finish_thinking()
         self.busy = False
+        self._quit_armed = False
         self._refresh_status()
         self._scroll_end()
         self.query_one("#prompt", PromptArea).focus()
@@ -2081,8 +2070,12 @@ class MybotApp(App):
         result = {"ok": False}
 
         def ask() -> None:
-            def done(ok) -> None:
-                result["ok"] = bool(ok)
+            def done(choice) -> None:
+                if choice == "allow_session":
+                    allow_for_session(action)
+                    result["ok"] = True
+                else:
+                    result["ok"] = choice == "allow"
                 event.set()
 
             self.push_screen(ApprovalScreen(action), done)
@@ -2142,9 +2135,9 @@ class MybotApp(App):
             f"- mode: `{self.mode}`",
             f"- workspace: `{WORKSPACE}`",
             f"- tools: {len(TOOL_SPECS)}",
-            "- lsp: disabled",
+            f"- sessions: {len(self.sessions)} · triggers: {len(list_triggers())}",
             f"- context: {self.context_tokens:,} tokens ({self._context_percent():.0f}%)",
-            f"- cost: {'$%.4f' % cost if cost is not None else '-'}",
+            f"- cost: ${cost:.4f}",
         ]
         if MAX_SESSION_COST:
             lines.append(f"- budget: ${MAX_SESSION_COST:.2f}")
@@ -2604,6 +2597,7 @@ class MybotApp(App):
             del self.sessions[drop]
         self._clear_undo()
         self._auto_compacted = False
+        clear_session_approvals()
         self._select_session(len(self.sessions) - 1)
         todo_write([])
         self.query_one(Sidebar).set_todos([])
@@ -2645,6 +2639,15 @@ class MybotApp(App):
         if self.busy:
             self._cancel.set()
             self._note("Interrupted.")
+
+    def action_quit(self) -> None:
+        if self.busy and not self._quit_armed:
+            self._quit_armed = True
+            self._cancel.set()
+            self._note("Cancelling. Press ctrl+c again to quit.")
+            return
+        self._persist()
+        self.exit()
 
 
 def main() -> None:

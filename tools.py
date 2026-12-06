@@ -27,6 +27,7 @@ from config import (
 MAX_OUTPUT = MAX_TOOL_OUTPUT
 
 _approval_handler = None
+_session_approved: set[str] = set()
 
 
 def set_approval_handler(handler) -> None:
@@ -34,7 +35,17 @@ def set_approval_handler(handler) -> None:
     _approval_handler = handler
 
 
+def allow_for_session(action: str) -> None:
+    _session_approved.add(action)
+
+
+def clear_session_approvals() -> None:
+    _session_approved.clear()
+
+
 def _ask_approval(action: str) -> bool:
+    if action in _session_approved:
+        return True
     if _approval_handler is None:
         return False
     return bool(_approval_handler(action))

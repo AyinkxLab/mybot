@@ -128,3 +128,20 @@ def test_budget_stops_before_a_request(monkeypatch):
 def test_unknown_model_still_has_a_price():
     assert config.price_for("some-new-model") == config.DEFAULT_PRICE
     assert config.price_for("gpt-4o") == config.PRICING["gpt-4o"]
+
+
+def test_session_approval_skips_prompt(monkeypatch):
+    tools.clear_session_approvals()
+    calls = []
+
+    def deny(action):
+        calls.append(action)
+        return False
+
+    monkeypatch.setattr(tools, "_approval_handler", deny)
+    assert not tools._ask_approval("run_shell: rm x")
+    tools.allow_for_session("run_shell: rm x")
+    assert tools._ask_approval("run_shell: rm x")
+    assert calls == ["run_shell: rm x"]
+    tools.clear_session_approvals()
+    assert not tools._ask_approval("run_shell: rm x")
