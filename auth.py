@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 
 import requests
@@ -109,6 +108,7 @@ MODEL_LABELS = {
     "google/gemini-2.0-flash-exp:free": "Gemini 2.0 Flash Exp (vision, free)",
     "mistralai/mistral-small-3.1-24b-instruct:free": "Mistral Small 3.1 (vision, free)",
     "deepseek/deepseek-r1:free": "DeepSeek R1 (free)",
+    "openai-fast": "Free model",
     "qwen2.5vl:7b": "Qwen2.5-VL 7B (local, vision)",
     "llama3.2-vision": "Llama 3.2 Vision (local)",
     "llava": "LLaVA (local, vision)",
@@ -154,7 +154,8 @@ def save_auth(data: dict) -> None:
 
 
 def is_configured() -> bool:
-    return bool(load_auth().get("api_key") or os.getenv("LLM_API_KEY"))
+    # The keyless free model always works, so /connect is optional.
+    return True
 
 
 def looks_like_api_key(value: str) -> bool:

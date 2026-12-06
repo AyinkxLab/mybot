@@ -128,6 +128,17 @@ def test_budget_stops_before_a_request(monkeypatch):
 def test_unknown_model_still_has_a_price():
     assert config.price_for("some-new-model") == config.DEFAULT_PRICE
     assert config.price_for("gpt-4o") == config.PRICING["gpt-4o"]
+    assert config.price_for(config.FREE_MODEL) == (0.0, 0.0)
+
+
+def test_free_model_used_only_without_a_key():
+    assert config._resolve_llm("", "https://api.openai.com/v1", "gpt-4o") == (
+        config.FREE_API_KEY,
+        config.FREE_BASE_URL,
+        config.FREE_MODEL,
+    )
+    assert config._resolve_llm("sk-test", "u", "m") == ("sk-test", "u", "m")
+    assert config.LLM_BASE_URL  # module-level defaults resolve without a key
 
 
 def test_session_approval_skips_prompt(monkeypatch):

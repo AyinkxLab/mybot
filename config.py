@@ -27,6 +27,21 @@ LLM_API_KEY = _auth.get("api_key") or LLM_API_KEY
 LLM_BASE_URL = _auth.get("base_url") or LLM_BASE_URL
 LLM_MODEL = _auth.get("model") or LLM_MODEL
 
+# Keyless free model, so mybot works before /connect. Prompts go to Pollinations;
+# connect your own provider anytime to replace it.
+FREE_API_KEY = "free"
+FREE_BASE_URL = os.getenv("FREE_BASE_URL", "https://text.pollinations.ai/openai")
+FREE_MODEL = os.getenv("FREE_MODEL", "openai-fast")
+
+
+def _resolve_llm(api_key: str, base_url: str, model: str) -> tuple:
+    if api_key:
+        return api_key, base_url, model
+    return FREE_API_KEY, FREE_BASE_URL, FREE_MODEL
+
+
+LLM_API_KEY, LLM_BASE_URL, LLM_MODEL = _resolve_llm(LLM_API_KEY, LLM_BASE_URL, LLM_MODEL)
+
 # Local-first fallback (used when the primary provider fails).
 LLM_FALLBACK_BASE_URL = os.getenv("LLM_FALLBACK_BASE_URL", "http://localhost:11434/v1")
 LLM_FALLBACK_API_KEY = os.getenv("LLM_FALLBACK_API_KEY", "ollama")
@@ -160,6 +175,7 @@ PRICING = {
     "deepseek-reasoner": (0.55, 2.19),
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.0),
+    "openai-fast": (0.0, 0.0),
 }
 DEFAULT_PRICE = (1.0, 2.0)
 

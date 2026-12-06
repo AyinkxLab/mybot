@@ -22,7 +22,7 @@ control, and it goes further:
 ## Requirements
 
 - Python 3.10+ (tested on 3.13)
-- An API key for an OpenAI-compatible provider (or a local Ollama)
+- No API key needed: a free model is built in. Add your own provider for more models.
 
 ## Setup
 
@@ -39,12 +39,12 @@ adds a `mybot` shortcut to your PowerShell profile. Open a new terminal, then:
 mybot
 ```
 
-On first launch type `/connect` in the prompt to connect a provider.
-
-`/connect` asks for the provider (default `deepseek`), your API key, and then lists the
-models the provider actually offers for your key so you can pick one. Credentials are
-saved to `.mybot_config.json` (gitignored). You can also set `LLM_API_KEY`,
-`LLM_BASE_URL`, and `LLM_MODEL` in a `.env` file instead — see `.env.example`.
+On first launch mybot works immediately with a free, keyless model (prompts are sent to
+Pollinations). Run `/connect` when you want your own provider: it asks for the provider
+(default `deepseek`), your API key, and then lists the models the provider actually offers
+for your key so you can pick one. Credentials are saved to `.mybot_config.json` (gitignored).
+You can also set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in a `.env` file instead —
+see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL`.
 
 ## Running it
 

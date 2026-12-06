@@ -1467,6 +1467,8 @@ class MybotApp(App):
             meta.append(model_label(self.agent.model), style=TEXT_COLOR)
             if provider:
                 meta.append(" " + provider_label(provider), style=MUTED)
+            else:
+                meta.append("  · /connect for your key", style=MUTED)
         else:
             meta.append("not connected", style=WARNING_COLOR)
             meta.append("   Run ", style=MUTED)
