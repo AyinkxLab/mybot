@@ -1,6 +1,7 @@
 import pytest
 
 import agent as agent_module
+import auth
 import config
 import tools
 import triggers
@@ -129,6 +130,15 @@ def test_unknown_model_still_has_a_price():
     assert config.price_for("some-new-model") == config.DEFAULT_PRICE
     assert config.price_for("gpt-4o") == config.PRICING["gpt-4o"]
     assert config.price_for(config.FREE_MODEL) == (0.0, 0.0)
+    assert config.price_for("deepseek-v4.1-flash-free") == (0.0, 0.0)
+    assert config.price_for("big-pickle") == (0.0, 0.0)
+
+
+def test_opencode_free_models_are_listed():
+    models = auth.PROVIDERS["opencode"]["models"]
+    assert "deepseek-v4.1-flash-free" in models
+    assert "big-pickle" in models
+    assert all(config.price_for(m) == (0.0, 0.0) for m in models)
 
 
 def test_free_model_used_only_without_a_key():

@@ -43,6 +43,8 @@ On first launch mybot works immediately with a free, keyless model (prompts are 
 Pollinations). Run `/connect` when you want your own provider: it asks for the provider
 (default `deepseek`), your API key, and then lists the models the provider actually offers
 for your key so you can pick one. Credentials are saved to `.mybot_config.json` (gitignored).
+The `opencode` provider exposes every free model OpenCode offers (DeepSeek V4.1 Flash,
+Big Pickle, Nemotron, MiMo and more); it needs a free key from https://opencode.ai/console.
 You can also set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in a `.env` file instead —
 see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL`.
 

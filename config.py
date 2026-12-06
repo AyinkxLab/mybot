@@ -181,6 +181,9 @@ DEFAULT_PRICE = (1.0, 2.0)
 
 
 def price_for(model: str) -> tuple:
+    # OpenCode's free model IDs end in -free; big-pickle is free for now.
+    if model.endswith("-free") or model == "big-pickle":
+        return (0.0, 0.0)
     return PRICING.get(model, DEFAULT_PRICE)
 
 

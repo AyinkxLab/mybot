@@ -893,7 +893,7 @@ class ConnectScreen(ModalScreen):
             yield Static("connect provider", id="connect-title")
             yield Static("provider", classes="field-label")
             yield Select(
-                [(name, name) for name in PROVIDERS],
+                [(provider_label(name), name) for name in PROVIDERS],
                 value="deepseek",
                 allow_blank=False,
                 id="provider",
