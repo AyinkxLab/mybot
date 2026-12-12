@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 from auth import load_auth
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 
 load_dotenv(BASE_DIR / ".env")
 

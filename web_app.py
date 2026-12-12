@@ -1,6 +1,7 @@
 """Local web chat for mybot. Run: python web_app.py"""
 
 import argparse
+import base64
 import json
 import os
 import secrets
@@ -14,7 +15,22 @@ from agent import Agent
 from config import LLM_MODEL, WORKSPACE
 
 TOKEN = os.getenv("MYBOT_WEB_TOKEN") or secrets.token_urlsafe(24)
+AUTH_USER = os.getenv("WEB_AUTH_USER", "")
+AUTH_PASSWORD = os.getenv("WEB_AUTH_PASSWORD", "")
 MAX_SESSIONS = 20
+
+
+def _basic_ok(header: str) -> bool:
+    """Optional HTTP Basic gate for public hosting; disabled when unset."""
+    if not (AUTH_USER and AUTH_PASSWORD):
+        return True
+    if not header.startswith("Basic "):
+        return False
+    try:
+        user, _, password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return secrets.compare_digest(user, AUTH_USER) and secrets.compare_digest(password, AUTH_PASSWORD)
 APPROVAL_TIMEOUT = 300  # seconds
 
 
@@ -240,7 +256,18 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             return None
 
+    def _auth_ok(self) -> bool:
+        if _basic_ok(self.headers.get("Authorization", "")):
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="mybot"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
     def do_GET(self):
+        if not self._auth_ok():
+            return
         url = urlparse(self.path)
         if url.path != "/":
             return self._json(404, {"error": "not found"})
@@ -255,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global _gate
+        if not self._auth_ok():
+            return
         url = urlparse(self.path)
         if not self._authorized(parse_qs(url.query)):
             return self._json(403, {"error": "bad token"})

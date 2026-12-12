@@ -1,12 +1,13 @@
 """Scheduled agent jobs the background daemon runs while the UI is closed."""
 
 import json
+import os
 import re
 import time
 from datetime import datetime
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 JOBS_PATH = BASE_DIR / ".mybot_jobs.json"
 
 

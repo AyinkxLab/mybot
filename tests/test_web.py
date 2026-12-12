@@ -40,7 +40,7 @@ def test_api_rejects_missing_token():
     try:
         request = urllib.request.Request(
             f"http://127.0.0.1:{server.server_port}/api/chat",
-            data=json.dumps({"session": "s", "message": "hi"}).encode(),
+            data=b"",
             headers={"Content-Type": "application/json"},
         )
         try:
@@ -50,3 +50,18 @@ def test_api_rejects_missing_token():
             assert exc.code == 403
     finally:
         server.shutdown()
+
+def test_basic_auth_helper(monkeypatch):
+    import base64
+
+    import web_app
+
+    monkeypatch.setattr(web_app, "AUTH_USER", "u")
+    monkeypatch.setattr(web_app, "AUTH_PASSWORD", "p")
+    good = "Basic " + base64.b64encode(b"u:p").decode()
+    bad = "Basic " + base64.b64encode(b"u:x").decode()
+    assert web_app._basic_ok(good)
+    assert not web_app._basic_ok(bad)
+    assert not web_app._basic_ok("")
+    monkeypatch.setattr(web_app, "AUTH_USER", "")
+    assert web_app._basic_ok("")

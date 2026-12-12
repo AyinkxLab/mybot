@@ -1,8 +1,9 @@
 import json
+import os
 import time
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 TRIGGERS_PATH = BASE_DIR / ".mybot_triggers.json"
 
 _counter = {"n": 0}

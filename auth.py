@@ -1,9 +1,10 @@
 import json
+import os
 from pathlib import Path
 
 import requests
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 AUTH_PATH = BASE_DIR / ".mybot_config.json"
 
 PROVIDERS = {

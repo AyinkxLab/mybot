@@ -292,3 +292,24 @@ your machine.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+### Host it yourself (Docker)
+
+Run mybot on any server instead of your PC:
+
+```bash
+docker compose up -d --build
+```
+
+Put these in `.env` next to `docker-compose.yml`:
+
+```
+MYBOT_WEB_TOKEN=<long random string>
+WEB_AUTH_USER=mybot
+WEB_AUTH_PASSWORD=<strong password>
+LLM_API_KEY=<your key>        # optional; free model works without it
+```
+
+Then open `http://<server>:8800/?t=<MYBOT_WEB_TOKEN>` and log in with the
+username/password above. Sessions, saved tokens, jobs and browser logins live
+in the `mybot-data` volume, so they survive restarts and upgrades.

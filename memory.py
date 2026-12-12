@@ -1,8 +1,9 @@
 import json
+import os
 import time
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 MEMORY_PATH = BASE_DIR / ".mybot_memory.json"
 SESSIONS_PATH = BASE_DIR / ".mybot_sessions.json"
 HISTORY_PATH = BASE_DIR / ".mybot_history.json"

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+*.patch
+.mypy_cache
+.pytest_cache
+workspace
+.mybot_*
+.env
+.env.*
+docs

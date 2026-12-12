@@ -1,0 +1,18 @@
+services:
+  mybot-web:
+    build: .
+    ports:
+      - "8800:8800"
+    volumes:
+      - mybot-data:/data
+    environment:
+      MYBOT_WEB_TOKEN: ${MYBOT_WEB_TOKEN:?set MYBOT_WEB_TOKEN in .env}
+      WEB_AUTH_USER: ${WEB_AUTH_USER:-}
+      WEB_AUTH_PASSWORD: ${WEB_AUTH_PASSWORD:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    restart: unless-stopped
+
+volumes:
+  mybot-data:
