@@ -1,0 +1,17 @@
+{
+  "name": "mybot",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pip install -r requirements.txt && python -m playwright install --with-deps chromium",
+  "forwardPorts": [8800],
+  "portsAttributes": {
+    "8800": {
+      "label": "mybot web",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "remoteEnv": {
+    "MYBOT_DATA_DIR": "/workspaces/mybot/data",
+    "MYBOT_BROWSER_DIR": "/workspaces/mybot/data/browser",
+    "BROWSER_HEADLESS": "1"
+  }
+}
