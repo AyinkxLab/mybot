@@ -10,6 +10,20 @@ BASE_DIR = Path(__file__).resolve().parent
 
 load_dotenv(BASE_DIR / ".env")
 
+TOKENS_PATH = BASE_DIR / ".mybot_tokens.json"
+
+
+def load_tokens(path: Path | None = None) -> dict:
+    """Personal tokens the user asked mybot to keep, by name."""
+    path = path or TOKENS_PATH
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, str)}
+
 
 def _resolve_workspace(value: str) -> Path:
     path = Path(value)
@@ -150,6 +164,8 @@ CORE_TOOLS = (
     "browser_text",
     "browser_screenshot",
     "browser_close",
+    "save_token",
+    "list_tokens",
     "gui_click",
     "gui_type",
     "gui_hotkey",
@@ -289,6 +305,11 @@ previous result.
 items done immediately and set the next one in_progress (exactly one in_progress).
 - Tool results and user messages may include <system-reminder> tags; they are useful context, \
 not something the user typed.
+- Personal tokens: when the user pastes an API key/token in chat, call save_token(name, value) \
+once, then use it as http_get(..., token="<name>") or github_request (the saved token named \
+`github` is used automatically). Never repeat a token value in a reply, and never put it in a file.
+- Browser tools drive the user's default browser with a dedicated profile; logins persist there. \
+Open the page, then act by element number. First write per site asks once; payments always ask.
 
 # Environment and tools
 - File tools (read_file, write_file, list_dir) can only access paths inside the \

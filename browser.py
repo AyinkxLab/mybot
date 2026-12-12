@@ -95,6 +95,47 @@ def _headless() -> bool:
     return os.getenv("BROWSER_HEADLESS", "").strip().lower() in {"1", "true", "yes"}
 
 
+def _command_exe(command: str) -> str:
+    command = command.strip()
+    if command.startswith('"'):
+        end = command.find('"', 1)
+        return command[1:end] if end > 0 else ""
+    return command.split(" ")[0]
+
+
+def default_browser() -> dict:
+    """Launch kwargs for the browser Windows is set to use, if Playwright can drive it."""
+    try:
+        import winreg
+    except ImportError:
+        return {}
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        ) as key:
+            prog = winreg.QueryValueEx(key, "ProgId")[0]
+        with winreg.OpenKey(
+            winreg.HKEY_CLASSES_ROOT, rf"{prog}\shell\open\command"
+        ) as key:
+            command = winreg.QueryValueEx(key, "")[0]
+    except OSError:
+        return {}
+    exe = _command_exe(command)
+    if not exe or not Path(exe).exists():
+        return {}
+    name = Path(exe).name.lower()
+    if "firefox" in name or "iexplore" in name:
+        return {}  # Playwright only drives its own Firefox build.
+    if name == "chrome.exe":
+        return {"channel": "chrome"}
+    if name == "msedge.exe":
+        return {"channel": "msedge"}
+    if any(brand in name for brand in ("brave", "vivaldi", "opera", "chromium", "yandex")):
+        return {"executable_path": exe}
+    return {}
+
+
 def _launch(pw):
     common = dict(
         user_data_dir=_profile_dir(),
@@ -103,18 +144,21 @@ def _launch(pw):
         args=["--disable-blink-features=AutomationControlled"],
     )
     last = None
-    for channel in ("msedge", "chrome"):
+    override = os.getenv("BROWSER_CHANNEL", "").strip()
+    attempts = [{"channel": override}] if override else []
+    picked = default_browser()
+    if picked:
+        attempts.append(picked)
+    attempts += [{"channel": "chrome"}, {"channel": "msedge"}, {}]
+    for attempt in attempts:
         try:
-            return pw.chromium.launch_persistent_context(channel=channel, **common)
+            return pw.chromium.launch_persistent_context(**attempt, **common)
         except Exception as exc:  # noqa: BLE001 - try the next installed browser
             last = exc
-    try:
-        return pw.chromium.launch_persistent_context(**common)
-    except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(
-            "no usable browser: install Edge/Chrome or run `playwright install chromium` "
-            f"({last or exc})"
-        ) from exc
+    raise RuntimeError(
+        "no usable browser: install Edge/Chrome or run `playwright install chromium` "
+        f"({last})"
+    )
 
 
 def _page(pw, state):

@@ -216,3 +216,47 @@ def test_session_approval_skips_prompt(monkeypatch):
     assert calls == ["run_shell: rm x"]
     tools.clear_session_approvals()
     assert not tools._ask_approval("run_shell: rm x")
+
+def test_command_exe_reads_quoted_path():
+    import browser
+
+    assert (
+        browser._command_exe('"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" -- "%1"')
+        == "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    )
+    assert browser._command_exe("firefox.exe %1") == "firefox.exe"
+
+
+def test_saved_tokens_round_trip_and_use(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "TOKENS_PATH", tmp_path / "tokens.json")
+    monkeypatch.setattr(tools, "REQUIRE_APPROVAL", False)
+
+    assert tools.list_tokens() == "no saved tokens"
+    assert "demo" in tools.save_token("Demo", "abcdef123456")
+    assert tools.list_tokens() == "saved tokens: demo"
+    assert tools.load_tokens(tools.TOKENS_PATH) == {"demo": "abcdef123456"}
+
+    seen = {}
+
+    class Resp:
+        status_code = 200
+        text = "ok"
+        headers = {}
+
+    def fake_get(url, **kwargs):
+        seen["headers"] = kwargs["headers"]
+        return Resp()
+
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    monkeypatch.setattr(tools.requests, "get", fake_get)
+    assert "status=200" in tools.http_get("https://example.com/x", token="demo")
+    assert seen["headers"]["Authorization"] == "Bearer abcdef123456"
+    assert "no saved token" in tools.http_get("https://example.com/x", token="missing")
+
+
+def test_saving_a_token_needs_approval(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "TOKENS_PATH", tmp_path / "tokens.json")
+    monkeypatch.setattr(tools, "REQUIRE_APPROVAL", True)
+    monkeypatch.setattr(tools, "_approval_handler", lambda action: False)
+    assert tools.save_token("demo", "abcdef123456").startswith("DENIED")
+    assert tools.list_tokens() == "no saved tokens"

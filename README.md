@@ -134,7 +134,7 @@ This is a powerful and risky configuration and is entirely at your own discretio
 `read_file`, `write_file`, `list_dir`, `run_shell`, `http_get`, `github_request`,
 `launch_app`, `gui_click`, `gui_type`, `gui_hotkey`, `gui_screenshot`, `take_screenshot`,
 `browser_open`, `browser_click`, `browser_fill`, `browser_press`, `browser_text`,
-`browser_screenshot`, `browser_close`,
+`browser_screenshot`, `browser_close`, `save_token`, `list_tokens`,
 `schedule_task`, `list_tasks`, `delete_task`, `todo_write`, `remember`, `recall`,
 `add_trigger`, `list_triggers`, `remove_trigger`.
 
@@ -151,13 +151,23 @@ The bot can drive a real browser: open a site, read it, click and fill forms. Ev
 is returned as a numbered list of links, buttons and fields, so you can say "click 4" or
 let the model pick the number. Example: "go to my GitHub issues and open the newest one".
 
-- Uses your installed Edge or Chrome; if neither is found, run `playwright install chromium`.
+- Uses the browser Windows is set as your default (Chrome, Edge, Brave, Vivaldi, Opera); if
+  none is found, installs Edge/Chrome or `playwright install chromium`. Override with
+  `BROWSER_CHANNEL=msedge` (or `chrome`).
 - Logs in to a dedicated profile in `.mybot_browser/`, so it keeps sessions but does not
   touch your normal browser window.
 - The window is visible by default; set `BROWSER_HEADLESS=1` to hide it.
 - The first click or fill on a site asks for approval; approving once covers that site for
   the session.
 - **Payments always ask**, even after a site is approved, and even in "allow session" mode.
+
+## Personal tokens
+
+Paste a key in chat and say what it is for ("here is my Stripe key, use it for the API").
+The bot saves it under a short name in `.mybot_tokens.json` (gitignored), then reuses it by
+name: `http_get(..., token="stripe")`. Values are never shown again or written into replies.
+Saving asks for approval the first time. The token named `github` is used automatically by
+`github_request`. It lives in your user profile, which Windows restricts to your account.
 
 ## Plugins
 

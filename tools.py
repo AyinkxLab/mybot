@@ -4,6 +4,7 @@ import io
 import ipaddress
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -22,7 +23,9 @@ from config import (
     MAX_TOOL_OUTPUT,
     REQUIRE_APPROVAL,
     SHELL_TIMEOUT,
+    TOKENS_PATH,
     WORKSPACE,
+    load_tokens,
 )
 
 MAX_OUTPUT = MAX_TOOL_OUTPUT
@@ -298,13 +301,19 @@ def _host_is_internal(host: str) -> bool:
     return False
 
 
-def http_get(url: str) -> str:
+def http_get(url: str, token: str = "") -> str:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return "ERROR: only http(s) URLs are allowed"
     if not ALLOW_PRIVATE_HTTP and _host_is_internal(parsed.hostname):
         return "ERROR: blocked internal/loopback address (set ALLOW_PRIVATE_HTTP=true to allow)"
     headers = {"User-Agent": "mybot/1.0"}
+    if token:
+        value = load_tokens(TOKENS_PATH).get(token.strip().lower())
+        if not value:
+            return f"ERROR: no saved token named '{token}'. Use save_token first."
+        headers["Authorization"] = f"Bearer {value}"
+    token_host = parsed.hostname
     try:
         for _ in range(4):
             resp = requests.get(url, timeout=30, headers=headers, allow_redirects=False)
@@ -319,9 +328,31 @@ def http_get(url: str) -> str:
                 return "ERROR: redirect to a non-http(s) URL blocked"
             if not ALLOW_PRIVATE_HTTP and _host_is_internal(parsed.hostname):
                 return "ERROR: blocked redirect to an internal/loopback address"
+            if parsed.hostname != token_host:
+                headers.pop("Authorization", None)  # never send a token to another host
     except Exception as exc:
         return f"ERROR: {exc}"
     return "ERROR: too many redirects"
+
+
+def save_token(name: str, token: str) -> str:
+    name = (name or "").strip().lower()
+    token = (token or "").strip()
+    if not re.fullmatch(r"[a-z0-9_-]{1,32}", name):
+        return "ERROR: token name must be 1-32 chars of a-z, 0-9, _ or -"
+    if len(token) < 8 or len(token) > 4096 or any(c.isspace() for c in token):
+        return "ERROR: that value does not look like a token"
+    if REQUIRE_APPROVAL and not _ask_approval(f"save personal token '{name}'"):
+        return "DENIED: the user did not approve saving that token."
+    data = load_tokens(TOKENS_PATH)
+    data[name] = token
+    TOKENS_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return f"Saved token '{name}'. Use it by name; you never need the value again."
+
+
+def list_tokens() -> str:
+    names = sorted(load_tokens(TOKENS_PATH))
+    return "saved tokens: " + ", ".join(names) if names else "no saved tokens"
 
 
 def _github_url_ok(url: str) -> bool:
@@ -330,8 +361,12 @@ def _github_url_ok(url: str) -> bool:
 
 
 def github_request(method: str, path: str, body=None) -> str:
-    if not GITHUB_TOKEN:
-        return "ERROR: GITHUB_TOKEN is not set in .env"
+    token = GITHUB_TOKEN or load_tokens(TOKENS_PATH).get("github", "")
+    if not token:
+        return (
+            "ERROR: no GitHub token. Ask the user to paste one and call "
+            "save_token('github', <token>)."
+        )
     method = method.upper()
     if method not in {"GET", "POST", "PATCH", "PUT", "DELETE"}:
         return f"ERROR: unsupported method: {method}"
@@ -347,7 +382,7 @@ def github_request(method: str, path: str, body=None) -> str:
     else:
         url = GITHUB_API + (path if path.startswith("/") else "/" + path)
     headers = {
-        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "mybot/1.0",
@@ -712,10 +747,19 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "http_get",
-            "description": "Fetch the contents of a URL via HTTP GET.",
+            "description": (
+                "Fetch the contents of a URL via HTTP GET. Pass token=<saved name> to send "
+                "a saved personal token as a Bearer Authorization header."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {"url": {"type": "string", "description": "URL to fetch"}},
+                "properties": {
+                    "url": {"type": "string", "description": "URL to fetch"},
+                    "token": {
+                        "type": "string",
+                        "description": "optional saved token name, e.g. github",
+                    },
+                },
                 "required": ["url"],
             },
         },
@@ -1078,6 +1122,32 @@ TOOL_SPECS = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_token",
+            "description": (
+                "Save a personal API token the user pasted, under a short name, so later "
+                "calls can use it without the user pasting it again."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "short name, e.g. github"},
+                    "token": {"type": "string"},
+                },
+                "required": ["name", "token"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_tokens",
+            "description": "List the names of saved personal tokens (never their values).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
 ]
 
 _DISPATCH = {
@@ -1087,6 +1157,8 @@ _DISPATCH = {
     "run_shell": run_shell,
     "http_get": http_get,
     "github_request": github_request,
+    "save_token": save_token,
+    "list_tokens": list_tokens,
     "launch_app": launch_app,
     "gui_click": gui_click,
     "gui_type": gui_type,
