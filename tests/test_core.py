@@ -128,6 +128,31 @@ def test_budget_stops_before_a_request(monkeypatch):
         next(agent.respond_stream("hi"))
 
 
+def test_dead_saved_key_falls_back_to_free_model(monkeypatch):
+    calls = []
+
+    def fake_run(self, client, model):
+        calls.append(model)
+        if len(calls) == 1:
+            raise RuntimeError("AuthenticationError")
+        yield {"type": "final", "text": "ok"}
+
+    monkeypatch.setattr(Agent, "_run_turn", fake_run)
+    monkeypatch.setattr(Agent, "_fallback", lambda self: (None, None))
+    monkeypatch.setattr(agent_module, "MAX_SESSION_COST", 0)
+
+    bot = object.__new__(Agent)
+    bot.messages = [{"role": "system", "content": "s"}]
+    bot.client = object()
+    bot.model = "deepseek-flash"
+    bot.cost = 0.0
+
+    events = list(bot.respond_stream("hi"))
+    assert calls == ["deepseek-flash", config.FREE_MODEL]
+    assert any(event["type"] == "notice" for event in events)
+    assert events[-1] == {"type": "final", "text": "ok"}
+
+
 def test_unknown_model_still_has_a_price():
     assert config.price_for("some-new-model") == config.DEFAULT_PRICE
     assert config.price_for("gpt-4o") == config.PRICING["gpt-4o"]
