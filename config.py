@@ -148,6 +148,26 @@ except ValueError:
 #   "full" = every tool (default). "core" = a smaller set for speed/cheapness on
 #   simple work (scheduling/trigger/task-management tools are omitted).
 TOOLSET_MODE = os.getenv("TOOLSET_MODE", "full").strip().lower()
+# Pollinations' keyless API rejects requests over 16,000 chars (system prompt +
+# tools + history). Keep the free route small so it stays usable.
+FREE_TOOLS = (
+    "read_file",
+    "write_file",
+    "list_dir",
+    "run_shell",
+    "http_get",
+    "browser_open",
+    "browser_click",
+    "browser_fill",
+    "browser_text",
+    "send_email",
+    "schedule_job",
+    "list_jobs",
+    "cancel_job",
+    "remember",
+    "recall",
+    "todo_write",
+)
 CORE_TOOLS = (
     "read_file",
     "write_file",
@@ -166,6 +186,10 @@ CORE_TOOLS = (
     "browser_close",
     "save_token",
     "list_tokens",
+    "send_email",
+    "schedule_job",
+    "list_jobs",
+    "cancel_job",
     "gui_click",
     "gui_type",
     "gui_hotkey",
@@ -241,6 +265,16 @@ WORKSPACE = _resolve_workspace(os.getenv("BOT_WORKSPACE", "workspace"))
 ALLOW_SHELL = os.getenv("ALLOW_SHELL", "true").strip().lower() not in {"0", "false", "no", "off"}
 REQUIRE_APPROVAL = os.getenv("REQUIRE_APPROVAL", "true").strip().lower() not in {"0", "false", "no", "off"}
 ALLOW_PRIVATE_HTTP = os.getenv("ALLOW_PRIVATE_HTTP", "false").strip().lower() in {"1", "true", "yes", "on"}
+# Email for send_email and background jobs. Gmail needs an App Password, not the
+# account password. Port 465 uses SSL; 587 uses STARTTLS.
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "") or SMTP_USER
+try:
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+except ValueError:
+    SMTP_PORT = 587
 try:
     MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "50"))
 except ValueError:
@@ -310,6 +344,10 @@ once, then use it as http_get(..., token="<name>") or github_request (the saved 
 `github` is used automatically). Never repeat a token value in a reply, and never put it in a file.
 - Browser tools drive the user's default browser with a dedicated profile; logins persist there. \
 Open the page, then act by element number. First write per site asks once; payments always ask.
+- Background work: schedule_job(prompt, when, every_minutes) saves a task for the mybot daemon, \
+which runs it as a full agent turn even when the chat window is closed. Use it for "email me at \
+12:00" or "apply to jobs every 30 minutes"; list with list_jobs, stop with cancel_job. \
+send_email uses the user's SMTP account, so setup must already be done.
 
 # Environment and tools
 - File tools (read_file, write_file, list_dir) can only access paths inside the \

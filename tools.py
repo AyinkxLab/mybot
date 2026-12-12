@@ -9,12 +9,14 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import requests
 
 import browser
+import jobs
 from config import (
     ALLOW_PRIVATE_HTTP,
     ALLOW_SHELL,
@@ -23,6 +25,11 @@ from config import (
     MAX_TOOL_OUTPUT,
     REQUIRE_APPROVAL,
     SHELL_TIMEOUT,
+    SMTP_FROM,
+    SMTP_HOST,
+    SMTP_PASSWORD,
+    SMTP_PORT,
+    SMTP_USER,
     TOKENS_PATH,
     WORKSPACE,
     load_tokens,
@@ -545,6 +552,86 @@ def browser_screenshot(path: str = "browser-shot.png") -> str:
 def browser_close() -> str:
     return browser.close()
 
+
+
+def send_email(to: str, subject: str, body: str) -> str:
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+
+    to = (to or "").strip()
+    if "@" not in to:
+        return "ERROR: 'to' must be an email address."
+    password = SMTP_PASSWORD or load_tokens(TOKENS_PATH).get("smtp", "")
+    if not (SMTP_HOST and SMTP_FROM and password):
+        return (
+            "ERROR: email is not set up. Add SMTP_HOST, SMTP_USER and SMTP_PASSWORD "
+            "(optionally SMTP_PORT=465 and SMTP_FROM) to .env, or save_token('smtp', ...)."
+        )
+    message = EmailMessage()
+    message["From"] = SMTP_FROM
+    message["To"] = to
+    message["Subject"] = subject or "(no subject)"
+    message.set_content(body or "")
+    try:
+        if SMTP_PORT == 465:
+            server = smtplib.SMTP_SSL(
+                SMTP_HOST, SMTP_PORT, timeout=30, context=ssl.create_default_context()
+            )
+        else:
+            server = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30)
+            server.starttls(context=ssl.create_default_context())
+        with server:
+            if SMTP_USER:
+                server.login(SMTP_USER, password)
+            server.send_message(
+                message,
+                from_addr=SMTP_FROM,
+                to_addrs=[addr.strip() for addr in to.split(",") if addr.strip()],
+            )
+    except Exception as exc:
+        return f"ERROR: could not send email: {exc}"
+    return f"Email sent to {to}."
+
+
+def schedule_job(prompt: str, when: str = "", every_minutes: int = 0) -> str:
+    prompt = (prompt or "").strip()
+    if not prompt:
+        return "ERROR: prompt is required."
+    every = max(0, int(every_minutes or 0)) * 60
+    due = jobs.parse_when(when) if when else (time.time() + every if every else None)
+    if due is None:
+        return "ERROR: give a time like '12:00', '2026-12-12 12:00' or '+30m'."
+    if REQUIRE_APPROVAL and not _ask_approval(f"schedule background job: {prompt[:80]}"):
+        return "DENIED: scheduling a background job needs the user's approval."
+    job = jobs.add_job(prompt, due, every)
+    repeat = f", repeating every {every // 60} min" if every else ""
+    return (
+        f"Scheduled {job['id']} for "
+        f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(due))}{repeat}. "
+        "The daemon runs it even when the chat window is closed."
+    )
+
+
+def list_jobs() -> str:
+    rows = jobs.load_jobs()
+    if not rows:
+        return "No background jobs."
+    lines = []
+    for job in rows:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(job.get("next") or 0)))
+        repeat = f", every {int(job.get('every') or 0) // 60} min" if job.get("every") else ""
+        lines.append(f"{job.get('id')}  {when}{repeat}  {job.get('prompt')}")
+    return "\n".join(lines)
+
+
+def cancel_job(job_id: str) -> str:
+    rows = jobs.load_jobs()
+    kept = [job for job in rows if job.get("id") != job_id]
+    if len(kept) == len(rows):
+        return f"ERROR: no job {job_id}."
+    jobs.save_jobs(kept)
+    return f"Cancelled {job_id}."
 
 
 def schedule_task(name: str, command: str, schedule: str = "DAILY", time: str = "09:00") -> str:
@@ -1143,9 +1230,66 @@ TOOL_SPECS = [
     {
         "type": "function",
         "function": {
-            "name": "list_tokens",
-            "description": "List the names of saved personal tokens (never their values).",
+            "name": "send_email",
+            "description": (
+                "Send an email through the user's SMTP account. Use for reminders, reports "
+                "and anything the user asks you to email."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string", "description": "recipient address, comma-separated for several"},
+                    "subject": {"type": "string"},
+                    "body": {"type": "string"},
+                },
+                "required": ["to", "body"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "schedule_job",
+            "description": (
+                "Schedule a task for you to do later in the background, even when the chat "
+                "window is closed. The daemon runs it as a full agent turn. Examples: email "
+                "someone at 12:00, apply to jobs every 30 minutes."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "what to do when it runs"},
+                    "when": {
+                        "type": "string",
+                        "description": "local time: '12:00', '2026-12-12 12:00' or '+30m'",
+                    },
+                    "every_minutes": {
+                        "type": "integer",
+                        "description": "repeat every N minutes (0 = run once)",
+                    },
+                },
+                "required": ["prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_jobs",
+            "description": "List scheduled background jobs with their next run time.",
             "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_job",
+            "description": "Cancel a scheduled background job by id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
         },
     },
 ]
@@ -1159,6 +1303,10 @@ _DISPATCH = {
     "github_request": github_request,
     "save_token": save_token,
     "list_tokens": list_tokens,
+    "send_email": send_email,
+    "schedule_job": schedule_job,
+    "list_jobs": list_jobs,
+    "cancel_job": cancel_job,
     "launch_app": launch_app,
     "gui_click": gui_click,
     "gui_type": gui_type,

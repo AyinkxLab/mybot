@@ -19,6 +19,7 @@ from config import (
     FREE_API_KEY,
     FREE_BASE_URL,
     FREE_MODEL,
+    FREE_TOOLS,
     HISTORY_LIMIT,
     LLM_API_KEY,
     LLM_BASE_URL,
@@ -195,13 +196,34 @@ class Agent:
                 attempt += 1
                 time.sleep(min(2 ** attempt, 12) + random.random())
 
+    def _free_history(self) -> list:
+        """Trim history for the free route: 16k total, most of it system+tools."""
+        messages = self.messages
+        budget = 4000
+        total = 0
+        start = len(messages)
+        for index in range(len(messages) - 1, 0, -1):
+            size = len(json.dumps(messages[index]))
+            if total + size > budget and start < len(messages):
+                break
+            total += size
+            start = index
+        while start > 0 and messages[start].get("role") != "user":
+            start -= 1
+        return [messages[0]] + messages[start:]
+
     def _open_stream(self, client, model):
         tools = all_tool_specs()
         if TOOLSET_MODE == "core":
             tools = [spec for spec in tools if spec["function"]["name"] in CORE_TOOLS]
+        if model == FREE_MODEL:
+            tools = [spec for spec in tools if spec["function"]["name"] in FREE_TOOLS]
         if self.subagent:
             tools = [spec for spec in tools if spec["function"]["name"] != "task"]
-        request = {"model": model, "messages": self.messages, "stream": True}
+        messages = self.messages
+        if model == FREE_MODEL:
+            messages = self._free_history()
+        request = {"model": model, "messages": messages, "stream": True}
         if tools and model not in self._no_tools_models:
             request["tools"] = tools
             request["tool_choice"] = "auto"

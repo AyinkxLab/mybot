@@ -20,3 +20,18 @@ if (-not (Select-String -Path $PROFILE -SimpleMatch "mybot.cmd" -Quiet)) {
 }
 
 Write-Host "Done. Open a new terminal and type: mybot"
+
+$startup = [Environment]::GetFolderPath("Startup")
+$shortcutPath = Join-Path $startup "mybot daemon.lnk"
+if (-not (Test-Path $shortcutPath)) {
+    $python = (Get-Command python).Source
+    $pythonw = Join-Path (Split-Path $python) "pythonw.exe"
+    if (-not (Test-Path $pythonw)) { $pythonw = "pythonw.exe" }
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($shortcutPath)
+    $shortcut.TargetPath = $pythonw
+    $shortcut.Arguments = "`"$root\daemon.py`""
+    $shortcut.WorkingDirectory = $root
+    $shortcut.Save()
+    Write-Host "Added the background daemon to Windows startup (runs scheduled jobs silently)."
+}

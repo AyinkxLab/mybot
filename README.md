@@ -64,6 +64,36 @@ see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL
 - **Web browser:** `mybot-web` (or `python web_app.py`) starts a local chat server and opens
   http://127.0.0.1:8800. It only listens on localhost, and the printed URL carries a one-run
   token. `--port 8801` changes the port; `--no-browser` skips the tab.
+- **Background daemon:** `mybot-daemon` runs scheduled jobs with no window open. The installer
+  adds it to Windows startup, so it is already running after a reboot.
+
+### Background jobs and email
+
+Ask in chat for something to happen later and mybot saves a job for the daemon:
+
+- "Email me a summary at 12:00" → runs at noon even if no chat window is open.
+- "Apply to these jobs every 30 minutes" → repeats until you cancel it.
+
+The daemon checks every 20 seconds and runs each job as a full agent turn, so it can use the
+browser, files and tools. Say "list my jobs" or "cancel job j..." in chat to manage them
+(tools `list_jobs`, `cancel_job`). Logs go to `.mybot_daemon.log`.
+
+For `send_email`, add your mail account to `.env`:
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=you@gmail.com
+SMTP_PASSWORD=your-16-char-app-password
+```
+
+Gmail requires an **App Password** (Google Account → Security → 2-Step Verification → App
+passwords), not your normal password. Outlook: `smtp-mail.outlook.com`, port 587. Port 465
+uses SSL automatically. Instead of `SMTP_PASSWORD` you can save the password once in chat
+(`save_token('smtp', ...)`), though `.env` is simpler.
+
+Jobs run while the window is closed, but only after you have approved creating them. Payments
+still never happen unattended.
 
 ### TUI
 
