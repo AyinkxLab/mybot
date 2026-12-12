@@ -61,6 +61,9 @@ see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL
   PowerShell profile function all launch it. You can also run `python tui.py`.
 - **Plain CLI:** `python main.py` (or `mybot-cli`).
 - **Desktop app:** `mybot-gui.cmd` (or the desktop shortcut) opens a tkinter chat window.
+- **Web browser:** `mybot-web` (or `python web_app.py`) starts a local chat server and opens
+  http://127.0.0.1:8800. It only listens on localhost, and the printed URL carries a one-run
+  token. `--port 8801` changes the port; `--no-browser` skips the tab.
 
 ### TUI
 
