@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
+import browser
 from config import (
     ALLOW_PRIVATE_HTTP,
     ALLOW_SHELL,
@@ -46,6 +47,13 @@ def clear_session_approvals() -> None:
 def _ask_approval(action: str) -> bool:
     if action in _session_approved:
         return True
+    if _approval_handler is None:
+        return False
+    return bool(_approval_handler(action))
+
+
+def _hard_approval(action: str) -> bool:
+    """Ask every time, ignoring 'allow session' (used for payments)."""
     if _approval_handler is None:
         return False
     return bool(_approval_handler(action))
@@ -435,6 +443,73 @@ def gui_screenshot(path: str = "screenshot.png") -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     pg.screenshot(str(target))
     return f"Saved screenshot to {path}"
+
+
+def _browser_gate(action: str, info: dict, label: str = "") -> bool:
+    host = browser.domain(info["url"])
+    if browser.is_payment(info["url"], label):
+        return _hard_approval(f'PAYMENT: {action} "{label}" on {host}')
+    if not REQUIRE_APPROVAL:
+        return True
+    return _ask_approval(f"browser on {host}")
+
+
+def _browser_denied(action: str, info: dict, label: str = "") -> str:
+    host = browser.domain(info["url"])
+    if browser.is_payment(info["url"], label):
+        return f"DENIED: payments always need the user's approval ({action} {label!r} on {host})."
+    return (
+        f"DENIED: browser {action} on {host} needs the user's approval. "
+        "Explain what it would do and ask the user to approve."
+    )
+
+
+def browser_open(url: str) -> str:
+    try:
+        return browser.open_page(url)
+    except Exception as exc:  # noqa: BLE001
+        return f"ERROR: {exc}"
+
+
+def browser_click(index: int) -> str:
+    info = browser.inspect()
+    element = next((e for e in info["elements"] if e["i"] == int(index)), None)
+    if element is None:
+        return f"ERROR: no element [{index}] on this page. Call browser_open again."
+    if not _browser_gate("click", info, element["label"]):
+        return _browser_denied("click", info, element["label"])
+    return browser.click(int(index))
+
+
+def browser_fill(index: int, text: str) -> str:
+    info = browser.inspect()
+    element = next((e for e in info["elements"] if e["i"] == int(index)), None)
+    if element is None:
+        return f"ERROR: no element [{index}] on this page. Call browser_open again."
+    if not _browser_gate("fill", info, element["label"]):
+        return _browser_denied("fill", info, element["label"])
+    return browser.fill(int(index), text)
+
+
+def browser_press(key: str) -> str:
+    info = browser.inspect()
+    if not _browser_gate("press", info, key):
+        return _browser_denied("press", info, key)
+    return browser.press(key)
+
+
+def browser_text() -> str:
+    return browser.snapshot()
+
+
+def browser_screenshot(path: str = "browser-shot.png") -> str:
+    target = _safe_path(path)
+    return browser.screenshot(str(target))
+
+
+def browser_close() -> str:
+    return browser.close()
+
 
 
 def schedule_task(name: str, command: str, schedule: str = "DAILY", time: str = "09:00") -> str:
@@ -914,6 +989,95 @@ TOOL_SPECS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_open",
+            "description": (
+                "Open a URL in the real browser and list its interactive elements with "
+                "numbers. Use this first; then click or fill by number. Logins persist "
+                "between runs, so the user may need to sign in once."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_click",
+            "description": (
+                "Click element [index] from the last browser page listing. Returns the "
+                "updated page. The first write on a site asks the user's approval."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"index": {"type": "integer"}},
+                "required": ["index"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_fill",
+            "description": (
+                "Type text into element [index] from the last browser page listing, "
+                "then return the updated page."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "text": {"type": "string"},
+                },
+                "required": ["index", "text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_press",
+            "description": "Press a key such as Enter, Escape or Tab in the browser.",
+            "parameters": {
+                "type": "object",
+                "properties": {"key": {"type": "string"}},
+                "required": ["key"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_text",
+            "description": "Re-read the current browser page: URL, numbered elements and visible text.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_screenshot",
+            "description": "Save a PNG screenshot of the current browser page into the workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_close",
+            "description": "Close the browser window when you are done.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
 ]
 
 _DISPATCH = {
@@ -939,6 +1103,13 @@ _DISPATCH = {
     "add_trigger": add_trigger,
     "list_triggers": list_triggers,
     "remove_trigger": remove_trigger,
+    "browser_open": browser_open,
+    "browser_click": browser_click,
+    "browser_fill": browser_fill,
+    "browser_press": browser_press,
+    "browser_text": browser_text,
+    "browser_screenshot": browser_screenshot,
+    "browser_close": browser_close,
 }
 
 
