@@ -4,6 +4,8 @@ from pathlib import Path
 
 import requests
 
+import state
+
 BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 AUTH_PATH = BASE_DIR / ".mybot_config.json"
 
@@ -203,7 +205,8 @@ def load_auth() -> dict:
 
 
 def save_auth(data: dict) -> None:
-    AUTH_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Credentials are written atomically and readable only by the owner.
+    state.write_json(AUTH_PATH, data, private=True)
 
 
 def is_configured() -> bool:

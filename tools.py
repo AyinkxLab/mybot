@@ -17,6 +17,7 @@ import requests
 
 import browser
 import jobs
+import state
 from config import (
     ALLOW_PRIVATE_HTTP,
     ALLOW_SHELL,
@@ -353,7 +354,7 @@ def save_token(name: str, token: str) -> str:
         return "DENIED: the user did not approve saving that token."
     data = load_tokens(TOKENS_PATH)
     data[name] = token
-    TOKENS_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    state.write_json(TOKENS_PATH, data, private=True)
     return f"Saved token '{name}'. Use it by name; you never need the value again."
 
 
@@ -636,11 +637,8 @@ def list_jobs() -> str:
 
 
 def cancel_job(job_id: str) -> str:
-    rows = jobs.load_jobs()
-    kept = [job for job in rows if job.get("id") != job_id]
-    if len(kept) == len(rows):
+    if not jobs.cancel_job(job_id):
         return f"ERROR: no job {job_id}."
-    jobs.save_jobs(kept)
     return f"Cancelled {job_id}."
 
 

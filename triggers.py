@@ -1,7 +1,8 @@
-import json
 import os
 import time
 from pathlib import Path
+
+from state import read_json, update_json, write_json
 
 BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 TRIGGERS_PATH = BASE_DIR / ".mybot_triggers.json"
@@ -10,21 +11,15 @@ _counter = {"n": 0}
 
 
 def load_triggers() -> list:
-    if TRIGGERS_PATH.is_file():
-        try:
-            data = json.loads(TRIGGERS_PATH.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except (json.JSONDecodeError, OSError):
-            return []
-    return []
+    data = read_json(TRIGGERS_PATH, [])
+    return data if isinstance(data, list) else []
 
 
 def save_triggers(triggers: list) -> None:
-    TRIGGERS_PATH.write_text(json.dumps(triggers, indent=2), encoding="utf-8")
+    write_json(TRIGGERS_PATH, triggers)
 
 
 def add_trigger(kind: str, target: str = "", command: str = "", seconds: int = 0) -> dict:
-    triggers = load_triggers()
     _counter["n"] += 1
     trigger = {
         "id": f"t{int(time.time())}{_counter['n']}",
@@ -37,16 +32,21 @@ def add_trigger(kind: str, target: str = "", command: str = "", seconds: int = 0
         "stamp": None,
         "based": False,
     }
-    triggers.append(trigger)
-    save_triggers(triggers)
+    update_json(TRIGGERS_PATH, lambda rows: rows.append(trigger), default=[])
     return trigger
 
 
 def remove_trigger(trigger_id: str) -> int:
-    triggers = load_triggers()
-    kept = [t for t in triggers if t.get("id") != trigger_id]
-    save_triggers(kept)
-    return len(triggers) - len(kept)
+    removed = 0
+
+    def mutate(rows: list) -> None:
+        nonlocal removed
+        kept = [t for t in rows if t.get("id") != trigger_id]
+        removed = len(rows) - len(kept)
+        rows[:] = kept
+
+    update_json(TRIGGERS_PATH, mutate, default=[])
+    return removed
 
 
 def _stamp(path: str):
