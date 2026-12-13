@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mybot"
+version = "0.1.0"
+description = "Free, open-source AI assistant for Windows: files, shell, Chrome, jobs and email."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+]
+
+[project.scripts]
+mybot = "tui:main"
+
+[tool.setuptools]
+py-modules = [
+    "agent", "auth", "browser", "config", "daemon", "gui_app",
+    "jobs", "main", "memory", "plugin_loader", "plugin_manager", "state",
+    "tools", "triggers", "tui", "voice", "web_app",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+# Start conservative so the existing tree is green; widen rule sets as the
+# codebase is cleaned up (see CONTRIBUTING.md).
+[tool.ruff.lint]
+select = ["E9", "F"]
+ignore = ["F401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F841"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+check_untyped_defs = true
+
+# Ratchet: only annotated modules are type-checked today. Remove a path from
+# `exclude` as it becomes clean. `python -m mypy .` and the CI gate therefore
+# check exactly the same set of files.
+exclude = [
+    "^(agent|browser|daemon|gui_app|main|plugin_loader|plugin_manager|tools|tui|voice|web_app|bin|doctor)\\.py$",
+    "^adapters/",
+    "^plugins/",
+    "^tests/",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# Modules import each other by top-level name (import tools, import agent), so
+# the repository root must be importable even when pytest is not run via
+# `python -m pytest`.
+pythonpath = ["."]
+
+[tool.coverage.run]
+branch = true
+source = ["."]
+omit = [
+    "tests/*",
+    "tui.py",
+    "gui_app.py",
+    "voice.py",
+    "adapters/*",
+    "plugins/*",
+]
+
+[tool.coverage.report]
+skip_empty = true

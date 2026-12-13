@@ -57,7 +57,7 @@ def _stamp(path: str):
         return None
 
 
-def evaluate(now: float = None) -> list:
+def evaluate(now: float | None = None) -> list:
     now = now if now is not None else time.time()
     triggers = load_triggers()
     fired = []

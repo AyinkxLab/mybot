@@ -34,3 +34,9 @@ data/
 
 # State-file locks
 *.json.lock
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

@@ -1,7 +1,11 @@
+import importlib.util
+
 import pytest
 
 import browser
 import tools
+
+HAS_PLAYWRIGHT = importlib.util.find_spec("playwright") is not None
 
 
 def test_domain_and_payment_detection():
@@ -54,6 +58,7 @@ def test_normal_site_asks_once_per_session(monkeypatch):
     tools.clear_session_approvals()
 
 
+@pytest.mark.skipif(not HAS_PLAYWRIGHT, reason="optional playwright dependency not installed")
 def test_real_browser_fill_and_click(tmp_path, monkeypatch):
     page = tmp_path / "page.html"
     page.write_text(
@@ -68,7 +73,7 @@ def test_real_browser_fill_and_click(tmp_path, monkeypatch):
     browser.close()
     try:
         listing = browser.open_page(page.as_uri())
-    except RuntimeError as exc:
+    except (RuntimeError, TimeoutError) as exc:
         pytest.skip(f"no browser available: {exc}")
     try:
         assert "Go" in listing

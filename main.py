@@ -57,7 +57,7 @@ def _connect() -> bool:
     if models:
         for index, name in enumerate(models, 1):
             print(f"  {index}) {name}")
-        choice = input(f"model [1]: ").strip() or "1"
+        choice = input("model [1]: ").strip() or "1"
         if choice.isdigit() and 1 <= int(choice) <= len(models):
             model = models[int(choice) - 1]
         else:
