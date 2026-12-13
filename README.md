@@ -50,6 +50,8 @@ files, shell, Chrome, GitHub, email — and keeps working in the background afte
 
 ## Setup
 
+### Windows
+
 ```powershell
 git clone https://github.com/AyinkxLab/mybot.git
 cd mybot
@@ -62,6 +64,25 @@ adds a `mybot` shortcut to your PowerShell profile. Open a new terminal, then:
 ```powershell
 mybot
 ```
+
+### Linux and macOS
+
+Install Python 3.10 or newer, then run these commands from a terminal:
+
+```bash
+git clone https://github.com/AyinkxLab/mybot.git
+cd mybot
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python tui.py
+```
+
+For browser control, run `python -m playwright install chromium` in the activated
+environment before using the browser tools. On Linux, if Playwright reports
+missing system libraries, use `python -m playwright install --with-deps chromium`
+on a supported distribution. When returning in a new terminal, enter the
+checkout and activate `.venv` again before running `python tui.py`.
 
 On first launch mybot works immediately with a free, keyless model (prompts are sent to
 Pollinations). If you already use OpenCode on this machine, mybot reuses the key OpenCode
