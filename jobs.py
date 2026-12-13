@@ -1,29 +1,26 @@
 """Scheduled agent jobs the background daemon runs while the UI is closed."""
 
-import json
 import os
 import re
 import time
 from datetime import datetime
 from pathlib import Path
 
+from state import read_json, update_json, write_json
+
 BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 JOBS_PATH = BASE_DIR / ".mybot_jobs.json"
 
 
 def load_jobs(path: Path | None = None) -> list:
-    path = path or JOBS_PATH
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    data = read_json(path or JOBS_PATH, [])
     if not isinstance(data, list):
         return []
     return [job for job in data if isinstance(job, dict)]
 
 
 def save_jobs(jobs: list, path: Path | None = None) -> None:
-    (path or JOBS_PATH).write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+    write_json(path or JOBS_PATH, jobs)
 
 
 def parse_when(text: str, now: float | None = None) -> float | None:
@@ -54,7 +51,6 @@ def parse_when(text: str, now: float | None = None) -> float | None:
 
 
 def add_job(prompt: str, next_at: float, every: int = 0, path: Path | None = None) -> dict:
-    jobs = load_jobs(path)
     job = {
         "id": f"j{time.time_ns()}",
         "prompt": prompt,
@@ -65,9 +61,22 @@ def add_job(prompt: str, next_at: float, every: int = 0, path: Path | None = Non
         "last": 0.0,
         "last_result": "",
     }
-    jobs.append(job)
-    save_jobs(jobs, path)
+    update_json(path or JOBS_PATH, lambda jobs: jobs.append(job), default=[])
     return job
+
+
+def cancel_job(job_id: str, path: Path | None = None) -> bool:
+    """Remove a job under the state lock; returns False when it does not exist."""
+    removed = False
+
+    def mutate(rows: list) -> None:
+        nonlocal removed
+        kept = [job for job in rows if job.get("id") != job_id]
+        removed = len(kept) != len(rows)
+        rows[:] = kept
+
+    update_json(path or JOBS_PATH, mutate, default=[])
+    return removed
 
 
 def due_jobs(now: float | None = None) -> list:
@@ -80,19 +89,24 @@ def due_jobs(now: float | None = None) -> list:
 
 
 def finish_job(job_id: str, result: str) -> bool:
-    """Record the run; repeating jobs move to the next slot, one-shots are removed."""
-    jobs = load_jobs()
-    for job in jobs:
-        if job.get("id") != job_id:
-            continue
-        job["last"] = time.time()
-        job["runs"] = int(job.get("runs") or 0) + 1
-        job["last_result"] = (result or "")[:1000]
-        every = int(job.get("every") or 0)
-        if every > 0:
-            job["next"] = time.time() + every
-        else:
-            jobs.remove(job)
-        save_jobs(jobs)
-        return True
-    return False
+    """Record the run under the state lock; repeating jobs move to the next slot."""
+    found = False
+
+    def mutate(rows: list) -> None:
+        nonlocal found
+        for job in rows:
+            if job.get("id") != job_id:
+                continue
+            found = True
+            job["last"] = time.time()
+            job["runs"] = int(job.get("runs") or 0) + 1
+            job["last_result"] = (result or "")[:1000]
+            every = int(job.get("every") or 0)
+            if every > 0:
+                job["next"] = time.time() + every
+            else:
+                rows.remove(job)
+            return
+
+    update_json(JOBS_PATH, mutate, default=[])
+    return found

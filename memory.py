@@ -1,7 +1,8 @@
-import json
 import os
 import time
 from pathlib import Path
+
+from state import read_json, update_json, write_json
 
 BASE_DIR = Path(os.getenv("MYBOT_DATA_DIR") or Path(__file__).resolve().parent)
 MEMORY_PATH = BASE_DIR / ".mybot_memory.json"
@@ -10,27 +11,21 @@ HISTORY_PATH = BASE_DIR / ".mybot_history.json"
 
 
 def load_notes() -> list:
-    if MEMORY_PATH.is_file():
-        try:
-            data = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except (json.JSONDecodeError, OSError):
-            return []
-    return []
+    data = read_json(MEMORY_PATH, [])
+    return data if isinstance(data, list) else []
 
 
 def save_notes(notes: list) -> None:
-    MEMORY_PATH.write_text(json.dumps(notes[-500:], indent=2), encoding="utf-8")
+    write_json(MEMORY_PATH, notes[-500:])
 
 
 def add_note(text: str) -> str:
     text = text.strip()
     if not text:
         return "Nothing to remember."
-    notes = load_notes()
-    notes.append({"text": text, "time": time.time()})
-    save_notes(notes)
-    return f"Remembered ({len(notes)} total)."
+    note = {"text": text, "time": time.time()}
+    update_json(MEMORY_PATH, lambda notes: notes.append(note), default=[])
+    return f"Remembered ({len(load_notes())} total)."
 
 
 def search_notes(query: str = "") -> list:
@@ -49,28 +44,18 @@ def format_notes(limit: int = 12) -> str:
 
 
 def load_history() -> list:
-    if HISTORY_PATH.is_file():
-        try:
-            data = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-            return [str(item) for item in data] if isinstance(data, list) else []
-        except (json.JSONDecodeError, OSError):
-            return []
-    return []
+    data = read_json(HISTORY_PATH, [])
+    return [str(item) for item in data] if isinstance(data, list) else []
 
 
 def save_history(history: list) -> None:
-    HISTORY_PATH.write_text(json.dumps(history[-500:]), encoding="utf-8")
+    write_json(HISTORY_PATH, history[-500:])
 
 
 def save_sessions(sessions: list) -> None:
-    SESSIONS_PATH.write_text(json.dumps(sessions, indent=2), encoding="utf-8")
+    write_json(SESSIONS_PATH, sessions)
 
 
 def load_sessions() -> list:
-    if SESSIONS_PATH.is_file():
-        try:
-            data = json.loads(SESSIONS_PATH.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except (json.JSONDecodeError, OSError):
-            return []
-    return []
+    data = read_json(SESSIONS_PATH, [])
+    return data if isinstance(data, list) else []
