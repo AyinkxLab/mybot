@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
-if [ -x .venv/bin/python ]; then
-    exec .venv/bin/python tui.py "$@"
+PY=python3
+[ -x .venv/bin/python ] && PY=.venv/bin/python
+if [ "$1" = "doctor" ]; then
+    shift
+    exec "$PY" doctor.py "$@"
 fi
-exec python3 tui.py "$@"
+exec "$PY" tui.py "$@"
