@@ -1,19 +1,37 @@
 # mybot
 
-A local, tool-using personal assistant for Windows. It talks to any OpenAI-compatible
-LLM (DeepSeek, OpenAI, OpenRouter, Groq, Ollama, ...) and can read/write files, run
-shell commands, control the desktop, manage scheduled tasks, and solve GitHub issues.
+**A free, open-source AI assistant for your Windows PC that actually does the work.**
+
+No API key needed to start. mybot runs in your terminal or browser, drives real tools —
+files, shell, Chrome, GitHub, email — and keeps working in the background after you close it.
+
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
+![Tests](https://img.shields.io/badge/tests-33%20passing-brightgreen)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Free](https://img.shields.io/badge/free%20model-no%20key%20needed-purple)
+
+> opencode is a coding agent. mybot is a personal assistant with a whole PC to work with.
+
+## What it can do
+
+- **Use your real Chrome** — opens pages, reads them, clicks and types, with your logins
+  kept in its own profile. New site? One approval. Payment button? Always approved by you.
+- **Run your PC** — read/write files, run real commands, control any app by screenshot.
+- **Work while you sleep** — schedule agent jobs ("email me at 12:00", "apply to issues every
+  30 minutes") and a background daemon runs them with the UI closed.
+- **Connect any model, start free** — a keyless model is built in; one command adds DeepSeek,
+  OpenAI, OpenRouter, Groq, Ollama, OpenCode or llm7's 92 free models.
+- **Remember and undo** — persistent sessions, saved personal tokens, and `/undo` that
+  restores the files a turn changed.
+- **Two interfaces** — a polished terminal UI and a local web chat, both with streaming,
+  diffs and approvals. Docker deployment included.
 
 ## Why mybot
 
-opencode is a coding agent in a terminal. mybot is a general assistant with full-machine
-control, and it goes further:
-
-- **Remembers you** — `remember`/`recall` and sessions that persist across restarts.
-- **Real undo** — `/undo` reverts the files a turn wrote, with reviewable diffs.
 - **Local-first** — auto-falls back to local Ollama if your provider is down, routes simple
   turns to a cheap model, and blocks past a spend cap (`MAX_SESSION_COST`).
-- **Automates in the background** — triggers that fire on a schedule or when a file changes.
+- **Background triggers** — fire on a schedule or when a file changes.
 - **Sees and hears** — attach images for vision models; `/voice` transcribes locally.
 - **Drives your desktop** — screenshot → think → click/type, like a computer-use agent.
 - **opencode-style TUI** — home screen, sidebar with context/cost, thinking blocks, slash menu,
