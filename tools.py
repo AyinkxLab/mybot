@@ -70,13 +70,64 @@ def _hard_approval(action: str) -> bool:
     return bool(_approval_handler(action))
 
 
-def _shell_env() -> dict:
-    env = os.environ.copy()
-    if GITHUB_TOKEN:
+# Only these variables are handed to shell commands. Provider keys, SMTP and
+# chat-adapter secrets stay in the mybot process: a model-influenced command
+# must not be able to read them out of the environment.
+SHELL_ENV_ALLOWLIST = (
+    # POSIX basics
+    "PATH",
+    "HOME",
+    "SHELL",
+    "TERM",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "SSH_AUTH_SOCK",
+    "PYTHONIOENCODING",
+    # Windows basics: gh/pip/git expect these to locate profiles and config.
+    "PATHEXT",
+    "COMSPEC",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "USERPROFILE",
+    "USERNAME",
+    "USERDOMAIN",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+)
+
+# Commands allowed to receive GitHub credentials. Everything else never sees
+# them, so a prompt-injected `curl`/`python` cannot exfiltrate the token.
+GITHUB_TOKEN_COMMANDS = {"gh", "gh.exe", "git", "git.exe"}
+
+
+def _shell_env(command: list[str] | None = None) -> dict:
+    env = {name: os.environ[name] for name in SHELL_ENV_ALLOWLIST if name in os.environ}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    first = (command or [""])[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if GITHUB_TOKEN and first in GITHUB_TOKEN_COMMANDS:
         env["GITHUB_TOKEN"] = GITHUB_TOKEN
         env["GH_TOKEN"] = GITHUB_TOKEN
-    env.setdefault("GIT_TERMINAL_PROMPT", "0")
     return env
+
+
+def _command_argv(command: str) -> list[str]:
+    """Best-effort argv for `run_shell` so the env can be scoped per program."""
+    import shlex
+
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
 
 
 DESTRUCTIVE_SHELL_PATTERNS = (
@@ -277,10 +328,52 @@ def run_shell(command: str) -> str:
             capture_output=True,
             text=True,
             timeout=SHELL_TIMEOUT,
-            env=_shell_env(),
+            env=_shell_env(_command_argv(command)),
         )
     except subprocess.TimeoutExpired:
         return f"ERROR: command timed out after {SHELL_TIMEOUT}s (raise SHELL_TIMEOUT in .env)"
+    except Exception as exc:
+        return f"ERROR: {exc}"
+    output = (result.stdout or "") + (result.stderr or "")
+    return _truncate(f"exit={result.returncode}\n{output}".strip())
+
+
+def run_shell_argv(argv: list) -> str:
+    """Run a command without a shell, passing each argument verbatim.
+
+    Preferred over `run_shell` for anything the model constructs: no shell means
+    no globbing, redirection, pipes or `$()` expansion, so a crafted argument
+    cannot smuggle in a second command.
+    """
+    if not ALLOW_SHELL:
+        return "ERROR: shell execution is disabled (ALLOW_SHELL=false)"
+    if (
+        not isinstance(argv, list)
+        or not argv
+        or not all(isinstance(part, str) and part for part in argv)
+    ):
+        return "ERROR: argv must be a non-empty list of non-empty strings"
+    label = " ".join(argv)
+    if REQUIRE_APPROVAL and _is_destructive(label):
+        if not _ask_approval(f"shell command: {label}"):
+            return (
+                "DENIED: this command needs the user's approval. "
+                "Summarize the changes and ask the user to approve before pushing or opening a PR."
+            )
+    try:
+        result = subprocess.run(
+            argv,
+            shell=False,
+            cwd=str(WORKSPACE),
+            capture_output=True,
+            text=True,
+            timeout=SHELL_TIMEOUT,
+            env=_shell_env(argv),
+        )
+    except subprocess.TimeoutExpired:
+        return f"ERROR: command timed out after {SHELL_TIMEOUT}s (raise SHELL_TIMEOUT in .env)"
+    except FileNotFoundError as exc:
+        return f"ERROR: command not found: {exc.filename or argv[0]}"
     except Exception as exc:
         return f"ERROR: {exc}"
     output = (result.stdout or "") + (result.stderr or "")
@@ -841,6 +934,28 @@ TOOL_SPECS = [
     {
         "type": "function",
         "function": {
+            "name": "run_shell_argv",
+            "description": (
+                "Preferred over run_shell: run a command without a shell. Pass each argument "
+                "separately (e.g. [\"git\", \"status\"]); no pipes, globbing, redirection or "
+                "variable expansion happen."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "argv": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Program followed by its arguments",
+                    }
+                },
+                "required": ["argv"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "http_get",
             "description": (
                 "Fetch the contents of a URL via HTTP GET. Pass token=<saved name> to send "
@@ -1307,6 +1422,7 @@ _DISPATCH = {
     "write_file": write_file,
     "list_dir": list_dir,
     "run_shell": run_shell,
+    "run_shell_argv": run_shell_argv,
     "http_get": http_get,
     "github_request": github_request,
     "save_token": save_token,
