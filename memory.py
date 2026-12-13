@@ -24,7 +24,11 @@ def add_note(text: str) -> str:
     if not text:
         return "Nothing to remember."
     note = {"text": text, "time": time.time()}
-    update_json(MEMORY_PATH, lambda notes: notes.append(note), default=[])
+
+    def _add(notes: list) -> None:
+        notes[:] = (notes + [note])[-500:]
+
+    update_json(MEMORY_PATH, _add, default=[])
     return f"Remembered ({len(load_notes())} total)."
 
 
