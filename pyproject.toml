@@ -17,11 +17,12 @@ classifiers = [
 
 [project.scripts]
 mybot = "tui:main"
+mybot-doctor = "doctor:main"
 
 [tool.setuptools]
 py-modules = [
     "agent", "auth", "browser", "config", "daemon", "gui_app",
-    "jobs", "main", "memory", "plugin_loader", "plugin_manager", "state",
+    "doctor", "jobs", "main", "memory", "plugin_loader", "plugin_manager", "state",
     "tools", "triggers", "tui", "voice", "web_app",
 ]
 

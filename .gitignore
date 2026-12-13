@@ -40,3 +40,7 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+
+# Python build artefacts
+build/
+dist/
