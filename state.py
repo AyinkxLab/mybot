@@ -85,11 +85,15 @@ def locked(path):
             import msvcrt
 
             handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            msvcrt.locking(  # type: ignore[attr-defined]
+                handle.fileno(), msvcrt.LK_LOCK, 1  # type: ignore[attr-defined]
+            )
         else:
             import fcntl
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(  # type: ignore[attr-defined]
+                handle.fileno(), fcntl.LOCK_EX  # type: ignore[attr-defined]
+            )
         yield
     finally:
         try:
@@ -97,11 +101,15 @@ def locked(path):
                 import msvcrt
 
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                msvcrt.locking(  # type: ignore[attr-defined]
+                    handle.fileno(), msvcrt.LK_UNLCK, 1  # type: ignore[attr-defined]
+                )
             else:
                 import fcntl
 
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                fcntl.flock(  # type: ignore[attr-defined]
+                    handle.fileno(), fcntl.LOCK_UN  # type: ignore[attr-defined]
+                )
         finally:
             handle.close()
 
