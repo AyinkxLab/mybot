@@ -354,6 +354,10 @@ Issues and pull requests are welcome. Start with a [good first issue](https://gi
 
 Near-term roadmap: better Linux support, web UI polish, more provider presets, and deeper browser recipes.
 
+## Contributors
+
+Thanks to [@hub-mayank](https://github.com/hub-mayank) for the Linux and macOS setup docs.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
