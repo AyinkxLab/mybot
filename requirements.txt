@@ -1,22 +1,22 @@
-openai>=1.40.0
-python-dotenv>=1.0.1
-requests>=2.32.0
-Pillow>=10.0.0
-pytest>=8.0.0
+openai>=3.66.0
+python-dotenv>=1.2.4
+requests>=2.34.2
+Pillow>=12.3.0
+pytest>=9.2.0
 
 # Terminal UI (mybot / tui.py)
-textual>=0.80.0
-rich>=13.0.0
+textual>=8.2.8
+rich>=15.0.0
 
 # Optional: needed for the gui_* desktop-control tools
 pyautogui>=0.9.54
 
 # Optional: needed for the browser_* tools
-playwright>=1.40.0
+playwright>=1.65.3
 
 # Optional: needed for the chat adapters
-python-telegram-bot>=21.0
-discord.py>=2.4.0
+python-telegram-bot>=22.8
+discord.py>=2.7.1
 
 # Optional: voice input (/voice) - local Whisper + mic capture
 # faster-whisper
