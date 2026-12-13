@@ -85,3 +85,20 @@ def test_real_browser_fill_and_click(tmp_path, monkeypatch):
         assert "clicked Ada" in browser.snapshot()
     finally:
         browser.close()
+
+
+def test_call_reports_missing_playwright_without_starting_a_thread(monkeypatch):
+    monkeypatch.setattr(browser, "_thread", None)
+    monkeypatch.setattr(browser, "_playwright_installed", lambda: False)
+    try:
+        browser.open_page("https://example.com")
+        raise AssertionError("missing playwright must raise")
+    except RuntimeError as exc:
+        assert "playwright" in str(exc)
+    assert browser._thread is None
+
+
+def test_shutdown_is_a_noop_when_no_worker_started(monkeypatch):
+    monkeypatch.setattr(browser, "_thread", None)
+    browser._shutdown()
+    assert browser._thread is None
