@@ -78,6 +78,30 @@ You can also set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in a `.env` file
 see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL`, or set
 `OPENCODE_API_KEY` / `OPENCODE_MODEL` to pick an OpenCode key and model explicitly.
 
+## Linux, macOS and your phone
+
+Ubuntu and Kali:
+
+```bash
+git clone https://github.com/AyinkxLab/mybot.git
+cd mybot
+chmod +x install.sh
+./install.sh
+mybot
+```
+
+`install.sh` creates a `.venv`, installs dependencies and Chromium for browser control, and links `mybot` into `~/.local/bin` (add that folder to PATH if the command is not found). On Kali, install `python3-venv` first if the venv step fails.
+
+Phone: run the web UI on your computer and open it from the phone on the same Wi-Fi:
+
+```bash
+python web_app.py --host 0.0.0.0 --port 8800
+```
+
+The printed URL uses your computer's LAN address. Keep the `?t=` token private — it is the password.
+
+Windows-only tools (desktop control, Task Scheduler, app launching) are unavailable on Linux. Files, shell, the agent, browser control, background jobs and the web UI all work.
+
 ## Running it
 
 - **Full-screen TUI (default):** type `mybot` from any directory. The repo folder is added to

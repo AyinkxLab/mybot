@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import secrets
+import socket
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,16 @@ TOKEN = os.getenv("MYBOT_WEB_TOKEN") or secrets.token_urlsafe(24)
 AUTH_USER = os.getenv("WEB_AUTH_USER", "")
 AUTH_PASSWORD = os.getenv("WEB_AUTH_PASSWORD", "")
 MAX_SESSIONS = 20
+
+
+def _lan_ip() -> str:
+    """Best-effort LAN address so a phone can reach the web UI."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
 
 
 def _basic_ok(header: str) -> bool:
@@ -344,16 +355,20 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description="mybot local web chat")
     parser.add_argument("--port", type=int, default=8800)
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="use 0.0.0.0 to allow phones on your network"
+    )
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 
     tools.set_approval_handler(_approve)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        server = ThreadingHTTPServer((args.host, args.port), Handler)
     except OSError as exc:
         raise SystemExit(f"Port {args.port} is busy ({exc}). Try --port 8801.")
     server.daemon_threads = True
-    url = f"http://127.0.0.1:{args.port}/?t={TOKEN}"
+    shown = args.host if args.host not in ("0.0.0.0", "::") else _lan_ip()
+    url = f"http://{shown}:{args.port}/?t={TOKEN}"
     print(f"mybot web: {url}")
     print("Press Ctrl+C to stop.")
     if not args.no_browser:

@@ -402,11 +402,21 @@ def github_request(method: str, path: str, body=None) -> str:
 
 
 def launch_app(target: str) -> str:
-    try:
-        os.startfile(target)  # noqa: S606 - Windows shell open
-    except Exception as exc:
-        return f"ERROR: {exc}"
-    return f"Launched: {target}"
+    if os.name == "nt":
+        try:
+            os.startfile(target)  # noqa: S606 - Windows shell open
+        except Exception as exc:
+            return f"ERROR: {exc}"
+        return f"Launched: {target}"
+    for opener in (["xdg-open", target], ["open", target]):
+        try:
+            subprocess.Popen(opener)
+            return f"Launched: {target}"
+        except FileNotFoundError:
+            continue
+        except Exception as exc:
+            return f"ERROR: {exc}"
+    return "ERROR: no file opener found (install xdg-utils)."
 
 
 def _pyautogui():

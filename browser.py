@@ -7,6 +7,7 @@ between threads, and tools are called from TUI/web worker threads.
 import atexit
 import os
 import queue
+import shutil
 import threading
 from pathlib import Path
 from urllib.parse import urlparse
@@ -105,6 +106,12 @@ def _command_exe(command: str) -> str:
 
 def default_browser() -> dict:
     """Launch kwargs for the browser Windows is set to use, if Playwright can drive it."""
+    if os.name != "nt":
+        for name in ("google-chrome", "chromium", "chromium-browser", "brave-browser"):
+            exe = shutil.which(name)
+            if exe:
+                return {"executable_path": exe}
+        return {}
     try:
         import winreg
     except ImportError:
