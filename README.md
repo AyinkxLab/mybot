@@ -84,6 +84,8 @@ missing system libraries, use `python -m playwright install --with-deps chromium
 on a supported distribution. When returning in a new terminal, enter the
 checkout and activate `.venv` again before running `python tui.py`.
 
+Or run `chmod +x install.sh && ./install.sh` to do all of the above automatically; it also links `mybot` into `~/.local/bin`. On Kali, install `python3-venv` first if the venv step fails.
+
 On first launch mybot works immediately with a free, keyless model (prompts are sent to
 Pollinations). If you already use OpenCode on this machine, mybot reuses the key OpenCode
 saved and runs OpenCode's free models (DeepSeek V4.1 Flash and friends) with no setup;
@@ -99,21 +101,9 @@ You can also set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in a `.env` file
 see `.env.example`. Override the free default with `FREE_BASE_URL` / `FREE_MODEL`, or set
 `OPENCODE_API_KEY` / `OPENCODE_MODEL` to pick an OpenCode key and model explicitly.
 
-## Linux, macOS and your phone
+## Use it from your phone
 
-Ubuntu and Kali:
-
-```bash
-git clone https://github.com/AyinkxLab/mybot.git
-cd mybot
-chmod +x install.sh
-./install.sh
-mybot
-```
-
-`install.sh` creates a `.venv`, installs dependencies and Chromium for browser control, and links `mybot` into `~/.local/bin` (add that folder to PATH if the command is not found). On Kali, install `python3-venv` first if the venv step fails.
-
-Phone: run the web UI on your computer and open it from the phone on the same Wi-Fi:
+Run the web UI on your computer and open it from the phone on the same Wi-Fi:
 
 ```bash
 python web_app.py --host 0.0.0.0 --port 8800
