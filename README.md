@@ -1,5 +1,7 @@
 # mybot
 
+![mybot](docs/assets/hero.png)
+
 **A free, open-source AI assistant for your Windows PC that actually does the work.**
 
 No API key needed to start. mybot runs in your terminal or browser, drives real tools —
@@ -26,6 +28,10 @@ files, shell, Chrome, GitHub, email — and keeps working in the background afte
   restores the files a turn changed.
 - **Two interfaces** — a polished terminal UI and a local web chat, both with streaming,
   diffs and approvals. Docker deployment included.
+
+![mybot terminal UI](docs/assets/screenshot.png)
+
+![mybot demo](docs/assets/demo.gif)
 
 ## Why mybot
 
