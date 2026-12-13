@@ -9,7 +9,7 @@ files, shell, Chrome, GitHub, email — and keeps working in the background afte
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
-![Tests](https://img.shields.io/badge/tests-33%20passing-brightgreen)
+![Tests](https://github.com/AyinkxLab/mybot/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Free](https://img.shields.io/badge/free%20model-no%20key%20needed-purple)
 
@@ -312,6 +312,12 @@ your machine.
   `BOT_WORKSPACE` unless you fully accept the risk.
 - The destructive-command gate is a best-effort blocklist, not a hard sandbox.
 - Use a narrowly scoped GitHub token. Never a classic `repo`-scope token.
+
+## Contributing
+
+Issues and pull requests are welcome. Start with a [good first issue](https://github.com/AyinkxLab/mybot/labels/good%20first%20issue) or read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and the PR checklist.
+
+Near-term roadmap: better Linux support, web UI polish, more provider presets, and deeper browser recipes.
 
 ## License
 
