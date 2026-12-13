@@ -109,7 +109,13 @@ Run the web UI on your computer and open it from the phone on the same Wi-Fi:
 python web_app.py --host 0.0.0.0 --port 8800
 ```
 
-The printed URL uses your computer's LAN address. Keep the `?t=` token private — it is the password.
+The printed URL uses your computer's LAN address. Keep the `?t=` token private — it is the
+password. The token is exchanged for an HttpOnly session cookie on first load, and every API
+call also requires that cookie plus the per-page CSRF token.
+
+Binding to `0.0.0.0` now requires authentication: set `WEB_AUTH_USER`/`WEB_AUTH_PASSWORD`
+(or `MYBOT_ALLOW_LAN=1` if you deliberately trust the network), otherwise `web_app.py` refuses
+to start.
 
 Windows-only tools (desktop control, Task Scheduler, app launching) are unavailable on Linux. Files, shell, the agent, browser control, background jobs and the web UI all work.
 

@@ -2,11 +2,13 @@
 
 import argparse
 import base64
+import html
 import json
 import os
 import secrets
 import socket
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -19,6 +21,31 @@ TOKEN = os.getenv("MYBOT_WEB_TOKEN") or secrets.token_urlsafe(24)
 AUTH_USER = os.getenv("WEB_AUTH_USER", "")
 AUTH_PASSWORD = os.getenv("WEB_AUTH_PASSWORD", "")
 MAX_SESSIONS = 20
+
+# The run token is exchanged once for an HttpOnly session cookie, so it does not
+# have to be replayed in every URL (where it would leak via history and logs).
+SESSION_COOKIE = "mybot_session"
+SESSION_TOKEN = secrets.token_urlsafe(32)
+CSRF_TOKEN = secrets.token_urlsafe(32)
+
+CSP = (
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+    "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+    "base-uri 'none'; form-action 'self'"
+)
+SECURITY_HEADERS = (
+    ("Cache-Control", "no-store"),
+    ("Referrer-Policy", "no-referrer"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Content-Security-Policy", CSP),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+)
+
+_RATE_LOCK = threading.Lock()
+_RATE_WINDOWS: dict[str, list[float]] = {}
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def _lan_ip() -> str:
@@ -45,6 +72,41 @@ def _basic_ok(header: str) -> bool:
 APPROVAL_TIMEOUT = 300  # seconds
 
 
+def _security_headers(handler) -> None:
+    for name, value in SECURITY_HEADERS:
+        handler.send_header(name, value)
+
+
+def _rate_limited(client: str, limit: int, window: float = 60.0) -> bool:
+    """Sliding-window limiter; returns True when the caller should get a 429."""
+    now = time.monotonic()
+    with _RATE_LOCK:
+        recent = [stamp for stamp in _RATE_WINDOWS.get(client, []) if now - stamp < window]
+        if len(recent) >= limit:
+            _RATE_WINDOWS[client] = recent
+            return True
+        recent.append(now)
+        _RATE_WINDOWS[client] = recent
+    return False
+
+
+def _cookie_session(header: str) -> str:
+    for part in (header or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == SESSION_COOKIE:
+            return value
+    return ""
+
+
+def _lan_bind_allowed(host: str) -> bool:
+    """Non-loopback listeners must be authenticated or explicitly allowed."""
+    if host in LOOPBACK_HOSTS:
+        return True
+    if AUTH_USER and AUTH_PASSWORD:
+        return True
+    return os.getenv("MYBOT_ALLOW_LAN") == "1"
+
+
 class Gate:
     """One pending approval, answered by the browser."""
 
@@ -59,14 +121,17 @@ class Gate:
 
 _sessions = {}
 _turn_lock = threading.Lock()
-_gate = None
+_gates: dict[str, "Gate"] = {}
 _gate_lock = threading.Lock()
+_current = threading.local()
 
 
 def _approve(action):
-    global _gate
+    session_id = getattr(_current, "session", None)
     with _gate_lock:
-        gate = _gate
+        gate = _gates.get(session_id) if session_id else None
+        if gate is None and len(_gates) == 1:
+            gate = next(iter(_gates.values()))
     if gate is None:
         return False
     gate.action = action
@@ -129,7 +194,7 @@ form{display:flex;gap:10px;padding:14px 18px;border-top:1px solid var(--line);ba
 <form id="form"><textarea id="input" rows="1" placeholder="Ask mybot anything…"></textarea>
 <button id="send">Send</button></form>
 <script>
-const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const CSRF = "__CSRF__";
 const chat = document.getElementById("chat");
 const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
@@ -174,8 +239,8 @@ async function send(text) {
   setBusy(true); buf = ""; botEl = null;
   add("msg you", text);
   try {
-    const r = await fetch("/api/chat?t=" + encodeURIComponent(TOKEN), {
-      method: "POST", headers: {"Content-Type": "application/json"},
+    const r = await fetch("/api/chat", {
+      method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Mybot-CSRF": CSRF},
       body: JSON.stringify({session: sid, message: text})
     });
     if (!r.ok || !r.body) {
@@ -219,8 +284,8 @@ approval.addEventListener("click", async ev => {
   const btn = ev.target.closest("button");
   if (!btn) return;
   approval.classList.remove("show");
-  await fetch("/api/approve?t=" + encodeURIComponent(TOKEN), {
-    method: "POST", headers: {"Content-Type": "application/json"},
+  await fetch("/api/approve", {
+    method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Mybot-CSRF": CSRF},
     body: JSON.stringify({session: sid, allow: btn.dataset.allow === "1", remember: btn.dataset.remember === "1"})
   });
 });
@@ -237,8 +302,9 @@ input.focus();
 
 def _page():
     return (
-        PAGE.replace("__MODEL__", LLM_MODEL)
-        .replace("__WORKSPACE__", WORKSPACE.name)
+        PAGE.replace("__MODEL__", html.escape(LLM_MODEL))
+        .replace("__WORKSPACE__", html.escape(WORKSPACE.name))
+        .replace("__CSRF__", CSRF_TOKEN)
         .encode("utf-8")
     )
 
@@ -257,8 +323,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        _security_headers(self)
         self.end_headers()
         self.wfile.write(body)
+
+    def _session_ok(self) -> bool:
+        cookie = _cookie_session(self.headers.get("Cookie", ""))
+        return bool(cookie) and secrets.compare_digest(cookie, SESSION_TOKEN)
+
+    def _csrf_ok(self) -> bool:
+        supplied = self.headers.get("X-Mybot-CSRF", "")
+        return bool(supplied) and secrets.compare_digest(supplied, CSRF_TOKEN)
 
     def _body(self):
         try:
@@ -273,31 +348,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="mybot"')
         self.send_header("Content-Length", "0")
+        _security_headers(self)
         self.end_headers()
         return False
 
     def do_GET(self):
         if not self._auth_ok():
             return
+        if _rate_limited(self.client_address[0], limit=120):
+            return self._json(429, {"error": "too many requests"})
         url = urlparse(self.path)
         if url.path != "/":
             return self._json(404, {"error": "not found"})
-        if not self._authorized(parse_qs(url.query)):
+        has_token = self._authorized(parse_qs(url.query))
+        if not has_token and not self._session_ok():
             return self._json(403, {"error": "bad token"})
         body = _page()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if has_token:
+            self.send_header(
+                "Set-Cookie",
+                f"{SESSION_COOKIE}={SESSION_TOKEN}; Path=/; HttpOnly; SameSite=Strict",
+            )
+        _security_headers(self)
         self.end_headers()
         self.wfile.write(body)
 
     def do_POST(self):
-        global _gate
         if not self._auth_ok():
             return
+        if _rate_limited(self.client_address[0], limit=60):
+            return self._json(429, {"error": "too many requests"})
         url = urlparse(self.path)
-        if not self._authorized(parse_qs(url.query)):
-            return self._json(403, {"error": "bad token"})
+        if not self._session_ok() or not self._csrf_ok():
+            return self._json(403, {"error": "missing or invalid session"})
         data = self._body()
         if not isinstance(data, dict):
             return self._json(400, {"error": "bad json"})
@@ -307,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if url.path == "/api/approve":
             with _gate_lock:
-                gate = _gate
+                gate = _gates.get(session_id)
             if gate is not None and gate.session_id == session_id:
                 gate.allow = bool(data.get("allow"))
                 gate.remember = bool(data.get("remember"))
@@ -326,6 +412,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
+        _security_headers(self)
         self.end_headers()
 
         def write(event):
@@ -334,7 +421,8 @@ class Handler(BaseHTTPRequestHandler):
 
         gate = Gate(session_id, write)
         with _gate_lock:
-            _gate = gate
+            _gates[session_id] = gate
+        _current.session = session_id
         try:
             write({"type": "start", "model": _agent_for(session_id).model})
             for event in _agent_for(session_id).respond_stream(text):
@@ -347,8 +435,10 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
         finally:
+            _current.session = None
             with _gate_lock:
-                _gate = None
+                if _gates.get(session_id) is gate:
+                    del _gates[session_id]
             _turn_lock.release()
 
 
@@ -360,6 +450,14 @@ def main():
     )
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+
+    if not _lan_bind_allowed(args.host):
+        raise SystemExit(
+            f"Refusing to listen on {args.host} without authentication. "
+            "Set WEB_AUTH_USER and WEB_AUTH_PASSWORD, or MYBOT_ALLOW_LAN=1 to override."
+        )
+    if args.host not in LOOPBACK_HOSTS:
+        print("Warning: the web UI can run shell commands. Use it only on a trusted network.")
 
     tools.set_approval_handler(_approve)
     try:
