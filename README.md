@@ -119,6 +119,18 @@ to start.
 
 Windows-only tools (desktop control, Task Scheduler, app launching) are unavailable on Linux. Files, shell, the agent, browser control, background jobs and the web UI all work.
 
+## Troubleshooting
+
+Run the built-in diagnostics before filing a bug:
+
+```bash
+mybot doctor      # or: python doctor.py
+```
+
+It checks the Python version, required and optional packages, credential-file
+permissions, workspace writability, provider configuration and whether the web
+port is free — without printing any secret values or making network calls.
+
 ## Running it
 
 - **Full-screen TUI (default):** type `mybot` from any directory. The repo folder is added to
