@@ -1,4 +1,4 @@
-openai>=3.66.0
+openai>=3.67.0
 python-dotenv>=1.2.4
 requests>=2.34.2
 Pillow>=12.3.0
@@ -12,7 +12,7 @@ rich>=15.0.0
 pyautogui>=0.9.54
 
 # Optional: needed for the browser_* tools
-playwright>=1.65.3
+playwright>=1.66.0
 
 # Optional: needed for the chat adapters
 python-telegram-bot>=22.8
