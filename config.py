@@ -398,3 +398,49 @@ reasonable decisions. Do not spawn further subagents.
 """
 )
 
+
+
+def current_llm_display():
+    """Return (provider, model) for display, re-read at request time.
+
+    Unlike the import-time LLM_* constants, this re-reads the saved auth
+    file (and environment) on every call, so switching provider/model is
+    reflected in the web header without restarting the server.
+    """
+    from urllib.parse import urlparse
+
+    auth = load_auth()
+    api_key = auth.get("api_key") or os.getenv("LLM_API_KEY", "")
+    if not api_key:
+        if _opencode_key():
+            return "OpenCode", os.getenv("OPENCODE_MODEL", "deepseek-v4-flash-free")
+        return "Pollinations", os.getenv("FREE_MODEL", "openai")
+    model = auth.get("model") or os.getenv("LLM_MODEL", "gpt-4o-mini")
+    provider = auth.get("provider") if auth.get("api_key") else ""
+    if provider:
+        provider = {
+            "openai": "OpenAI",
+            "anthropic": "Anthropic",
+            "gemini": "Google Gemini",
+            "google": "Google Gemini",
+            "xai": "xAI",
+            "deepseek": "DeepSeek",
+            "openrouter": "OpenRouter",
+            "ollama": "Ollama",
+        }.get(str(provider).lower(), str(provider))
+    else:
+        base_url = auth.get("base_url") or os.getenv(
+            "LLM_BASE_URL", "https://api.openai.com/v1"
+        )
+        host = urlparse(base_url).hostname or ""
+        provider = {
+            "api.openai.com": "OpenAI",
+            "api.anthropic.com": "Anthropic",
+            "generativelanguage.googleapis.com": "Google Gemini",
+            "api.x.ai": "xAI",
+            "api.deepseek.com": "DeepSeek",
+            "openrouter.ai": "OpenRouter",
+            "localhost": "Local",
+            "127.0.0.1": "Local",
+        }.get(host, host or "Custom provider")
+    return str(provider), str(model)
