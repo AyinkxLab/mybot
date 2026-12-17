@@ -413,8 +413,8 @@ def current_llm_display():
     api_key = auth.get("api_key") or os.getenv("LLM_API_KEY", "")
     if not api_key:
         if _opencode_key():
-            return "OpenCode", os.getenv("OPENCODE_MODEL", "deepseek-v4-flash-free")
-        return "Pollinations", os.getenv("FREE_MODEL", "openai")
+            return "OpenCode", os.getenv("OPENCODE_MODEL", "deepseek-v4.1-flash-free")
+        return "Pollinations", os.getenv("FREE_MODEL", "openai-fast")
     model = auth.get("model") or os.getenv("LLM_MODEL", "gpt-4o-mini")
     provider = auth.get("provider") if auth.get("api_key") else ""
     if provider:
