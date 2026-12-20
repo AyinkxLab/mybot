@@ -141,6 +141,12 @@ port is free — without printing any secret values or making network calls.
 - **Web browser:** `mybot-web` (or `python web_app.py`) starts a local chat server and opens
   http://127.0.0.1:8800. It only listens on localhost, and the printed URL carries a one-run
   token. `--port 8801` changes the port; `--no-browser` skips the tab.
+
+  ![mybot web chat view](docs/assets/web-chat.png)
+
+  Gated actions pause on an in-browser approval prompt before anything runs:
+
+  ![mybot web approval prompt](docs/assets/web-approval.png)
 - **Background daemon:** `mybot-daemon` runs scheduled jobs with no window open. The installer
   adds it to Windows startup, so it is already running after a reboot.
 
