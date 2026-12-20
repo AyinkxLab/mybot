@@ -260,3 +260,170 @@ def test_saving_a_token_needs_approval(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "_approval_handler", lambda action: False)
     assert tools.save_token("demo", "abcdef123456").startswith("DENIED")
     assert tools.list_tokens() == "no saved tokens"
+
+
+class _FakeResponse:
+    def __init__(self, status_code=200, text="", headers=None):
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers or {}
+
+
+def _install_fake_get(monkeypatch, responses):
+    calls = []
+    queue = None if callable(responses) else list(responses)
+
+    def fake_get(url, **kwargs):
+        calls.append(
+            {
+                "url": url,
+                "headers": dict(kwargs.get("headers") or {}),
+                "allow_redirects": kwargs.get("allow_redirects"),
+            }
+        )
+        return responses(url) if queue is None else queue.pop(0)
+
+    monkeypatch.setattr(tools.requests, "get", fake_get)
+    return calls
+
+
+def test_http_get_follows_redirect_on_allowed_host(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    calls = _install_fake_get(
+        monkeypatch,
+        [
+            _FakeResponse(302, "", {"Location": "/final"}),
+            _FakeResponse(200, "landing"),
+        ],
+    )
+    result = tools.http_get("https://example.com/start")
+    assert "status=200" in result
+    assert "landing" in result
+    assert [call["url"] for call in calls] == [
+        "https://example.com/start",
+        "https://example.com/final",
+    ]
+    assert all(call["allow_redirects"] is False for call in calls)
+
+
+def test_http_get_blocks_redirect_to_private_host(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(
+        tools, "_host_is_internal", lambda host: host == "internal.example"
+    )
+    calls = _install_fake_get(
+        monkeypatch,
+        [_FakeResponse(302, "", {"Location": "https://internal.example/secret"})],
+    )
+    result = tools.http_get("https://example.com/start")
+    assert "blocked redirect to an internal/loopback address" in result
+    assert [call["url"] for call in calls] == ["https://example.com/start"]
+
+
+def test_http_get_blocks_redirect_to_non_http_url(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    calls = _install_fake_get(
+        monkeypatch,
+        [_FakeResponse(302, "", {"Location": "ftp://example.com/file"})],
+    )
+    result = tools.http_get("https://example.com/start")
+    assert "redirect to a non-http(s) URL blocked" in result
+    assert len(calls) == 1
+
+
+def test_http_get_gives_up_after_too_many_redirects(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    calls = _install_fake_get(
+        monkeypatch,
+        lambda url: _FakeResponse(302, "", {"Location": "/loop"}),
+    )
+    result = tools.http_get("https://example.com/loop")
+    assert result == "ERROR: too many redirects"
+    assert len(calls) == 4
+    assert all(call["url"] == "https://example.com/loop" for call in calls)
+
+
+def test_http_get_redirect_without_location_gives_up(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    calls = _install_fake_get(monkeypatch, [_FakeResponse(302, "")])
+    result = tools.http_get("https://example.com/start")
+    assert result == "ERROR: too many redirects"
+    assert len(calls) == 1
+
+
+def test_http_get_blocks_private_initial_host(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(
+        tools,
+        "_host_is_internal",
+        lambda host: host in {"localhost", "internal.example"},
+    )
+    calls = _install_fake_get(monkeypatch, [_FakeResponse(200, "ok")])
+    result = tools.http_get("http://localhost:8800/admin")
+    assert "blocked internal/loopback address" in result
+    assert calls == []
+
+
+def test_http_get_allows_private_host_when_explicitly_allowed(monkeypatch):
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", True)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: True)
+    calls = _install_fake_get(monkeypatch, [_FakeResponse(200, "ok")])
+    result = tools.http_get("http://localhost:8800/admin")
+    assert "status=200" in result
+    assert "ok" in result
+    assert len(calls) == 1
+
+
+def test_http_get_drops_authorization_when_redirect_changes_host(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(tools, "TOKENS_PATH", tmp_path / "tokens.json")
+    monkeypatch.setattr(tools, "REQUIRE_APPROVAL", False)
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    assert "demo" in tools.save_token("Demo", "abcdef123456")
+    calls = _install_fake_get(
+        monkeypatch,
+        [
+            _FakeResponse(302, "", {"Location": "https://other.example/final"}),
+            _FakeResponse(200, "ok"),
+        ],
+    )
+    result = tools.http_get("https://example.com/start", token="demo")
+    assert "status=200" in result
+    assert calls[0]["headers"]["Authorization"] == "Bearer abcdef123456"
+    assert calls[1]["url"] == "https://other.example/final"
+    assert "Authorization" not in calls[1]["headers"]
+
+
+def test_http_get_keeps_authorization_on_same_host_redirect(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "TOKENS_PATH", tmp_path / "tokens.json")
+    monkeypatch.setattr(tools, "REQUIRE_APPROVAL", False)
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    assert "demo" in tools.save_token("Demo", "abcdef123456")
+    calls = _install_fake_get(
+        monkeypatch,
+        [
+            _FakeResponse(302, "", {"Location": "/final"}),
+            _FakeResponse(200, "ok"),
+        ],
+    )
+    result = tools.http_get("https://example.com/start", token="demo")
+    assert "status=200" in result
+    assert calls[0]["headers"]["Authorization"] == "Bearer abcdef123456"
+    assert calls[1]["headers"]["Authorization"] == "Bearer abcdef123456"
+
+
+def test_http_get_unknown_saved_token_errors_without_request(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "TOKENS_PATH", tmp_path / "tokens.json")
+    monkeypatch.setattr(tools, "ALLOW_PRIVATE_HTTP", False)
+    monkeypatch.setattr(tools, "_host_is_internal", lambda host: False)
+    calls = _install_fake_get(monkeypatch, [_FakeResponse(200, "ok")])
+    result = tools.http_get("https://example.com/x", token="missing")
+    assert result == "ERROR: no saved token named 'missing'. Use save_token first."
+    assert calls == []
