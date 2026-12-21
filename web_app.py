@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import tools
 from agent import Agent
-from config import LLM_MODEL, WORKSPACE
+from config import WORKSPACE, current_llm_display
 
 TOKEN = os.getenv("MYBOT_WEB_TOKEN") or secrets.token_urlsafe(24)
 AUTH_USER = os.getenv("WEB_AUTH_USER", "")
@@ -302,7 +302,7 @@ input.focus();
 
 def _page():
     return (
-        PAGE.replace("__MODEL__", html.escape(LLM_MODEL))
+        PAGE.replace('"__MODEL__"', json.dumps(" \u00b7 ".join(current_llm_display())))
         .replace("__WORKSPACE__", html.escape(WORKSPACE.name))
         .replace("__CSRF__", CSRF_TOKEN)
         .encode("utf-8")
