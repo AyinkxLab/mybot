@@ -993,27 +993,27 @@ class MybotApp(App):
     #prompt { height: auto; max-height: 10; border: round $secondary 50%; background: $panel; padding: 0 2; }
     #prompt:focus { border: round $primary; }
     ApprovalScreen { align: center middle; background: $background 60%; }
-    #approval { width: 72; height: auto; max-height: 80%; border: round $primary 60%; background: $surface; padding: 1 2; }
+    #approval { width: 90%; max-width: 72; height: auto; max-height: 80%; border: round $primary 60%; background: $surface; padding: 1 2; }
     #approval-title { text-style: bold; color: $foreground; }
     #approval-body { height: auto; max-height: 18; margin: 1 0; }
     #approval-buttons { height: auto; align: right middle; }
     ConnectScreen { align: center middle; background: $background 60%; }
-    #connect { width: 76; height: auto; border: round $primary 60%; background: $surface; padding: 1 2; }
+    #connect { width: 90%; max-width: 76; height: auto; border: round $primary 60%; background: $surface; padding: 1 2; }
     #connect-title { text-style: bold; color: $foreground; }
     .field-label { color: $text-muted; margin: 1 0 0 0; }
     #model-row { height: auto; }
     #model-row Select { width: 1fr; }
     #connect-buttons { height: auto; align: right middle; margin: 1 0 0 0; }
     #home { height: 1fr; align: center middle; }
-    #logo { width: 75; text-align: center; height: auto; }
-    #home-tagline { width: 75; text-align: center; color: $text-muted; margin: 0 0 1 0; height: auto; }
-    #home-prompt { width: 75; height: auto; border: round $secondary 50%; background: $panel; padding: 0 2; }
+    #logo { width: 90%; max-width: 75; text-align: center; height: auto; }
+    #home-tagline { width: 90%; max-width: 75; text-align: center; color: $text-muted; margin: 0 0 1 0; height: auto; }
+    #home-prompt { width: 90%; max-width: 75; height: auto; border: round $secondary 50%; background: $panel; padding: 0 2; }
     #home-input { width: 100%; height: auto; max-height: 10; border: none; background: $panel; color: $foreground; padding: 1 0; }
     #home-input:focus { border: none; }
     #home-input .text-area--placeholder, #prompt .text-area--placeholder { color: $text-muted; }
     #home-agent { width: 100%; height: 1; margin: 1 0 0 0; }
     #home-hints { width: 100%; height: 1; color: $text-muted; }
-    #home-tip { width: 75; text-align: center; color: $text-muted; margin: 2 0 0 0; height: auto; }
+    #home-tip { width: 90%; max-width: 75; text-align: center; color: $text-muted; margin: 2 0 0 0; height: auto; }
     #home-footer { dock: bottom; height: 1; padding: 0 2; }
     #home-dir { width: 1fr; color: $text-muted; }
     #home-version { width: auto; color: $text-muted; }
@@ -1021,7 +1021,7 @@ class MybotApp(App):
     DiffScreen { align: center middle; background: $background 60%; }
     #diff-body { height: auto; max-height: 80%; }
     .diff-path { margin: 1 0 0 0; }
-    #palette { width: 60; height: auto; max-height: 80%; border: round $primary 60%; background: $surface; padding: 1 2; }
+    #palette { width: 90%; max-width: 60; height: auto; max-height: 80%; border: round $primary 60%; background: $surface; padding: 1 2; }
     #palette-title { width: 1fr; text-style: bold; color: $foreground; }
     #palette-esc { width: auto; color: $text-muted; }
     #palette-head { height: 1; margin: 0 0 1 0; }
@@ -1029,6 +1029,14 @@ class MybotApp(App):
     #palette-filter:focus { border: none; }
     OptionList { background: $surface; border: none; }
     OptionList > .option-list--option-highlighted { background: $primary; color: #0a0a0a; text-style: bold; }
+    #home-compact-logo { display: none; }
+    Screen.narrow #sidebar { display: none; }
+    Screen.narrow #chat { padding: 1 0 1 1; }
+    Screen.compact-status #status-right { display: none; }
+    Screen.short #home-tagline, Screen.short #home-tip { display: none; }
+    Screen.tiny #logo { display: none; }
+    Screen.tiny #home-compact-logo { display: block; width: 100%; height: auto; text-align: center; text-style: bold; color: $primary; margin: 0 0 1 0; }
+    Screen.tiny #home-tagline, Screen.tiny #home-tip { display: none; }
     """
 
     BINDINGS = [
@@ -1109,6 +1117,7 @@ class MybotApp(App):
             yield VerticalScroll(id="chat")
             yield Sidebar(id="sidebar")
         with Vertical(id="home"):
+            yield Static("◆ mybot", id="home-compact-logo")
             yield Static(_logo(), id="logo")
             yield Static("your AI copilot for the terminal", id="home-tagline")
             with Vertical(id="home-prompt"):
@@ -1147,8 +1156,20 @@ class MybotApp(App):
         self.query_one("#cmdmenu").display = False
         self.query_one("#home-cmdmenu").display = False
         self.set_interval(2.0, self._check_triggers)
+        self.call_after_refresh(self._apply_responsive)
         if not is_configured():
             self._connect()
+
+    def on_resize(self, event) -> None:
+        self._apply_responsive()
+
+    def _apply_responsive(self) -> None:
+        width, height = self.size.width, self.size.height
+        base = self.screen_stack[0]
+        base.set_class(width < 88, "narrow")
+        base.set_class(width < 74, "compact-status")
+        base.set_class(width < 56 or height < 16, "tiny")
+        base.set_class(height < 22, "short")
 
     def _check_triggers(self) -> None:
         try:
