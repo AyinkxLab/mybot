@@ -5,6 +5,7 @@ between threads, and tools are called from TUI/web worker threads.
 """
 
 import atexit
+import importlib.util
 import os
 import queue
 import shutil
@@ -74,8 +75,18 @@ def _serve():
             done.set()
 
 
+def _playwright_installed() -> bool:
+    """True when the optional Playwright package can be imported."""
+    return importlib.util.find_spec("playwright") is not None
+
+
 def _call(fn, timeout=120):
     global _thread
+    if not _playwright_installed():
+        raise RuntimeError(
+            "browser tools need the optional playwright package: "
+            "pip install playwright && python -m playwright install chromium"
+        )
     if _thread is None or not _thread.is_alive():
         _thread = threading.Thread(target=_serve, daemon=True, name="mybot-browser")
         _thread.start()
@@ -323,6 +334,10 @@ def close() -> str:
 
 
 def _shutdown():
+    # Never start the worker just to close a browser that was never opened;
+    # without Playwright that used to spawn a thread that always crashed.
+    if _thread is None:
+        return
     try:
         close()
     except Exception:  # noqa: BLE001
