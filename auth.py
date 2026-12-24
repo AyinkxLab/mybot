@@ -161,6 +161,7 @@ MODEL_LABELS = {
     "moondream": "Moondream (local, vision)",
     "pixtral-large-latest": "Pixtral Large (vision)",
     "mistral-small-latest": "Mistral Small",
+    "pixtral-12b-2409": "Pixtral 12B (vision)",
     "glm-5.3-flash": "GLM 5.3 Flash",
     "glm-5.4": "GLM 5.4",
     "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",

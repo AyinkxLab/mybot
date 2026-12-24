@@ -175,6 +175,16 @@ def test_llm7_provider_is_listed():
     assert auth.provider_label("llm7") == "llm7.io"
 
 
+def test_mistral_provider_is_listed():
+    provider = auth.PROVIDERS["mistral"]
+    assert provider["base_url"] == "https://api.mistral.ai/v1"
+    assert "mistral-small-latest" in provider["models"]
+    assert "pixtral-large-latest" in provider["models"]
+    assert auth.provider_label("mistral") == "Mistral"
+    # Every preset model has a readable label in the /connect picker.
+    assert all(auth.model_label(m) != m for m in provider["models"])
+
+
 def test_free_model_used_only_without_a_key(monkeypatch):
     monkeypatch.setattr(config, "OPENCODE_KEY", "")
     assert config._resolve_llm("", "https://api.openai.com/v1", "gpt-4o") == (
